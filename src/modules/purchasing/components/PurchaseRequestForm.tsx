@@ -116,12 +116,13 @@ function ArticleLine({ rank, kind, line, products, storeItems, onChange }: {
   )
 }
 
-/** Article du magasin au seuil critique. */
+/** Article du magasin à racheter. */
 interface Suggestion {
   key: string
   name: string
   available: string
   level: number
+  leadDays: number | null
   quantity: number
   unit: string
   line: Partial<LineDraft>
@@ -131,19 +132,19 @@ interface Suggestion {
 function Suggestions({ all, lines, onAdd }: { all: Suggestion[]; lines: LineDraft[]; onAdd: (list: Suggestion[]) => void }) {
   const left = all.filter((n) => n.quantity > 0 && !lines.some((l) => l.productId === n.key || l.storeItemId === n.key))
   if (left.length === 0) {
-    // Venu acheter ce qui est au seuil : ne pas laisser croire à un oubli.
+    // Venu acheter ce qui manque : ne pas laisser croire à un oubli.
     return all.some((n) => n.quantity === 0) && lines.every(isBlank)
-      ? <p role="status" className="text-sm text-slate-700">Tout ce qui est au seuil critique est déjà demandé ou commandé.</p> : null
+      ? <p role="status" className="text-sm text-slate-700">Tout ce qu’il faut racheter est déjà demandé ou commandé.</p> : null
   }
   const s = left.length > 1 ? 's' : ''
   return (
     <div className="space-y-2 rounded-sm border border-slate-300 bg-slate-50 p-3 text-sm">
       <p>
-        <strong>{left.length === 1 ? 'Un article est' : `${left.length} articles sont`} au seuil critique</strong> et pas encore demandé{s} en quantité suffisante :
+        <strong>{left.length === 1 ? 'Un article est' : `${left.length} articles sont`} à racheter</strong> et pas encore demandé{s} en quantité suffisante :
       </p>
       <ul className="list-disc pl-5 text-xs text-slate-700">
         {left.slice(0, 8).map((n) => (
-          <li key={n.key}>{n.name} : {n.available} en stock pour un seuil critique de {formatNumber(n.level)}, à acheter : {formatNumber(n.quantity)} × {n.unit}</li>
+          <li key={n.key}>{n.name}. Disponible : {n.available} ; achat proposé à {formatNumber(n.level)}. À acheter : {formatNumber(n.quantity)} × {n.unit}{n.leadDays != null && `, livré d’habitude en ${n.leadDays} ${n.leadDays > 1 ? 'jours' : 'jour'}`}</li>
         ))}
         {left.length > 8 && <li>et {left.length - 8} autres</li>}
       </ul>
@@ -199,7 +200,7 @@ export function PurchaseRequestForm({ kind, existing, category, prefill }: {
   const supplies = (stock.data ?? []).filter((i) => i.kind === 'GENERAL' && i.status === 'ACTIVE')
   const itemOf = (l: LineDraft) => supplies.find((i) => i.item_id === l.storeItemId)
   const suggestions: Suggestion[] = (storeNeeds.data ?? []).filter((n) => (health ? n.product_id !== null : n.kind === 'GENERAL')).map((n) => ({
-    key: n.product_id ?? n.item_id, name: n.name, available: formatQty(n.quantity_available, n.stock_unit), level: n.critical_level, quantity: n.suggested_quantity, unit: n.unit_label,
+    key: n.product_id ?? n.item_id, name: n.name, available: formatQty(n.quantity_available, n.stock_unit), level: n.order_level, leadDays: n.lead_days, quantity: n.suggested_quantity, unit: n.unit_label,
     line: health ? { productId: n.product_id ?? '' } : { storeItemId: n.item_id, description: n.name },
   }))
   const lastReturn = r?.status === 'CHANGES_REQUESTED'
@@ -317,7 +318,7 @@ export function PurchaseRequestForm({ kind, existing, category, prefill }: {
           ])
         }} />
       )}
-      {storeNeeds.isError && <p className="text-xs text-slate-600">Les articles au seuil critique n’ont pas pu être lus : ajoutez-les à la main.</p>}
+      {storeNeeds.isError && <p className="text-xs text-slate-600">Les articles à racheter n’ont pas pu être lus : ajoutez-les à la main.</p>}
 
       <fieldset disabled={busy} aria-label="Articles demandés" className="min-w-0">
         <EntryList

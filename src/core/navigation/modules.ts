@@ -255,7 +255,7 @@ export const APP_MODULES: AppModule[] = [
     color: 'store',
     icon: 'box',
     anyOf: ['store.view'],
-    description: 'Stock de la clinique : entrées, demandes des services et de la pharmacie, seuils critiques.',
+    description: 'Stock de la clinique : entrées, demandes des services et de la pharmacie, alertes.',
   },
   {
     key: 'storeSettings',
@@ -265,7 +265,7 @@ export const APP_MODULES: AppModule[] = [
     color: 'store',
     icon: 'settings',
     anyOf: ['store.manage_settings'],
-    description: 'Emplacements et étiquettes, destinations, historique des réglages.',
+    description: 'Emplacements, destinations, unités, catégories, règles de stock, lots et alertes.',
   },
   {
     key: 'purchasing',

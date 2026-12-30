@@ -98,7 +98,7 @@ select lives_ok($$select public.set_store_unit_active((pg_temp.unit('tonneau')).
 select throws_ok($$delete from public.store_units where name = 'tonneau'$$, '42501', null, 'rien ne s''efface');
 
 -- Équivalences d'une fourniture ------------------------------------------------------------------
-select lives_ok($$select public.save_store_item(null, 'gants jetables', (pg_temp.cat('ENT')).id, 'pièce', 500, 5000, 'carton', 1000)$$, 'nouvelle fourniture achetée en cartons');
+select lives_ok($$select public.save_store_item(null, 'gants jetables', (pg_temp.cat('ENT')).id, 'pièce', 500, 5000, 'carton', 1000, p_facility_id => pg_temp.fac())$$, 'nouvelle fourniture achetée en cartons');
 select is(pg_temp.eq('Gants jetables'), 'carton:1000', 'son carton est une équivalence');
 select throws_ok($$select public.save_store_item(null, 'z1', (pg_temp.cat('ENT')).id, 'baril')$$, '22023', null, 'unité hors de la liste refusée');
 select throws_ok($$select public.save_store_item(null, 'z2', (pg_temp.cat('ENT')).id, 'tonneau')$$, '22023', null, 'unité désactivée refusée');
@@ -109,9 +109,9 @@ select throws_ok($$select public.save_store_item(null, 'z4', (pg_temp.cat('ENT')
 insert into t values ('R1', pg_temp.enter('F-U1', jsonb_build_object('item_id', pg_temp.it('Gants jetables'), 'packs', 2, 'units_per_unit', 1000, 'pack_cost', 20000)));
 select is((select row((l).quantity_available, (l).counted_unit, (l).counted_factor, (l).unit_cost)::text from (select pg_temp.lot(pg_temp.v('R1')) as l) x), '(2000,carton,1000,20.0000)', '2 cartons = 2000 gants');
 
-select throws_ok($$select public.save_store_item((pg_temp.item('Gants jetables')).id, 'Gants jetables', (pg_temp.cat('ENT')).id, 'pièce', 500, 5000, 'carton', 500, p_expected_updated_at => (pg_temp.item('Gants jetables')).updated_at)$$,
+select throws_ok($$select public.save_store_item((pg_temp.item('Gants jetables')).id, 'Gants jetables', (pg_temp.cat('ENT')).id, 'pièce', null, null, 'carton', 500, p_expected_updated_at => (pg_temp.item('Gants jetables')).updated_at)$$,
                  '22023', null, 'la fiche ne change pas le contenu du carton');
-select lives_ok($$select public.save_store_item((pg_temp.item('Gants jetables')).id, 'Gants jetables', (pg_temp.cat('AUT')).id, 'pièce', 600, 5000, 'carton', 1000, p_expected_updated_at => (pg_temp.item('Gants jetables')).updated_at)$$,
+select lives_ok($$select public.save_store_item((pg_temp.item('Gants jetables')).id, 'Gants jetables', (pg_temp.cat('AUT')).id, 'pièce', null, null, 'carton', 1000, p_expected_updated_at => (pg_temp.item('Gants jetables')).updated_at)$$,
                 'le reste de la fiche, si');
 select throws_ok($$select pg_temp.set_units('Gants jetables', '[{"unit":"carton","units":1000}]', null, 'carton', 'boîte')$$, '22023', null, 'une unité choisie a sa valeur');
 select lives_ok($$select pg_temp.set_units('Gants jetables', '[{"unit":"carton","units":1000},{"unit":"Boite","units":100}]', null, 'carton', 'boite')$$, 'ajouter la boîte de 100 ne se justifie pas');
@@ -208,10 +208,10 @@ select throws_ok($$select public.save_store_category((pg_temp.cat('ARROS')).id, 
 select lives_ok($$select public.save_store_category((pg_temp.cat('ARROS')).id, 'GENERAL', (pg_temp.cat('ENT')).id, 'ARROS', 'Arrosage', null, (pg_temp.cat('ARROS')).updated_at)$$, 'elle change de catégorie');
 select throws_ok($$select public.set_store_category_active((pg_temp.cat('ENT')).id, false, 'x', (pg_temp.cat('ENT')).updated_at)$$, '22023', null, 'pas avec des sous-catégories actives');
 select throws_ok($$select public.set_store_category_active((pg_temp.cat('ARROS')).id, false, null, (pg_temp.cat('ARROS')).updated_at)$$, '22023', null, 'désactiver se justifie');
-select lives_ok($$select public.save_store_item((pg_temp.item('Gants jetables')).id, 'Gants jetables', (pg_temp.cat('ARROS')).id, 'pièce', 600, 5000, 'carton', 500, p_expected_updated_at => (pg_temp.item('Gants jetables')).updated_at)$$, 'article classé');
+select lives_ok($$select public.save_store_item((pg_temp.item('Gants jetables')).id, 'Gants jetables', (pg_temp.cat('ARROS')).id, 'pièce', null, null, 'carton', 500, p_expected_updated_at => (pg_temp.item('Gants jetables')).updated_at)$$, 'article classé');
 select is((select row(category, subcategory)::text from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('Gants jetables')), '("Produits d''entretien et d''hygiène",Arrosage)', 'catégorie et sous-catégorie');
 select lives_ok($$select public.set_store_category_active((pg_temp.cat('ARROS')).id, false, 'plus de jardin', (pg_temp.cat('ARROS')).updated_at)$$, 'désactivation');
-select lives_ok($$select public.save_store_item((pg_temp.item('Gants jetables')).id, 'Gants jetables', (pg_temp.cat('ARROS')).id, 'pièce', 700, 5000, 'carton', 500, p_expected_updated_at => (pg_temp.item('Gants jetables')).updated_at)$$, 'l''article y reste');
+select lives_ok($$select public.save_store_item((pg_temp.item('Gants jetables')).id, 'Gants jetables', (pg_temp.cat('ARROS')).id, 'pièce', null, null, 'carton', 500, p_expected_updated_at => (pg_temp.item('Gants jetables')).updated_at)$$, 'l''article y reste');
 select throws_ok($$select public.save_store_item(null, 'Tuyau', (pg_temp.cat('ARROS')).id, 'pièce')$$, '22023', null, 'mais aucun nouveau n''y entre');
 
 -- Changer d'unité de stock tant que rien n'est compté dedans.
@@ -236,7 +236,7 @@ values (pg_temp.org(), 'GENERAL', (pg_temp.cat('BUR')).id, 'Vieille fiche', 'pi�
 select is((app.store_counted(pg_temp.item('OMEP-20'), '{"unit":"gélule","units_per_unit":10}', 'L')).factor, 10, 'le contenu distingue les deux');
 select is((app.store_counted(pg_temp.item('OMEP-20'), '{"unit":"gélule"}', 'L')).factor, 1, 'sans contenu : l''unité');
 set local role authenticated;
-select lives_ok($$select public.save_store_item(pg_temp.it('Vieille fiche'), 'Vieille fiche', (pg_temp.cat('BUR')).id, 'pièce', 3, null, 'pièce', 1, p_expected_updated_at => (pg_temp.item('Vieille fiche')).updated_at)$$, 'une fiche d''avant se modifie encore');
+select lives_ok($$select public.save_store_item(pg_temp.it('Vieille fiche'), 'Vieille fiche', (pg_temp.cat('BUR')).id, 'pièce', null, null, 'pièce', 1, p_expected_updated_at => (pg_temp.item('Vieille fiche')).updated_at)$$, 'une fiche d''avant se modifie encore');
 
 -- Fiche du produit, à la pharmacie --------------------------------------------------------------------
 select pg_temp.login('1015');

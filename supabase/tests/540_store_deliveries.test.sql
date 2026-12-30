@@ -156,9 +156,11 @@ create function pg_temp.left_units(p_notes text) returns text language sql secur
   from public.purchase_order_items i where i.purchase_order_id = (pg_temp.bc(p_notes)).id
 $$;
 grant execute on all functions in schema pg_temp to authenticated;
-insert into public.store_items (organization_id, kind, category_id, name, unit_label, purchase_unit, units_per_purchase_unit, critical_level)
-select f.organization_id, 'GENERAL', c.id, 'Papier essai', 'ramette', 'carton', 5, 10
+insert into public.store_items (organization_id, kind, category_id, name, unit_label, purchase_unit, units_per_purchase_unit)
+select f.organization_id, 'GENERAL', c.id, 'Papier essai', 'ramette', 'carton', 5
 from public.facilities f join public.store_categories c on c.organization_id = f.organization_id and c.code = 'BUR' where f.id = pg_temp.fac();
+insert into public.store_item_rules (organization_id, facility_id, item_id, critical_level)
+select organization_id, pg_temp.fac(), id, 10 from public.store_items where name = 'Papier essai';
 
 -- Droits ----------------------------------------------------------------------------------
 select is((select array_agg(r.code::text) from role_permissions rp join roles r on r.id = rp.role_id join permissions p on p.id = rp.permission_id
@@ -208,6 +210,9 @@ select pg_temp.login(22);
 select is(pg_temp.task('store_deliveries'), '1/0', 'livraison attendue au tableau de bord du magasin');
 select is((select string_agg(description || ' ' || quantity_ordered || ' ' || units_left || ' ' || coalesce(stock_unit, '-') || ' ' || can_receive, ', ' order by line_number)
            from store_deliveries(pg_temp.fac())), 'Papier essai 4 20 ramette true, Tableau blanc 2 2 - true', 'le magasin attend les deux');
+select is((select quantity_expected from store_stock(pg_temp.fac()) where name = 'Papier essai'), 20::bigint, 'en attente de réception, sans être disponible');
+select save_store_item_rule(pg_temp.fac(), pg_temp.item('Papier essai'), true, 10, null, null, null, 6, null, null, (select updated_at from store_item_rules where item_id = pg_temp.item('Papier essai')));
+select is((select string_agg(distinct coalesce((due_on - order_date)::text, '-') || ' ' || is_late, ',') from store_deliveries(pg_temp.fac()) where expected_on is null), '6 false', 'livraison prévue d''après le délai de l''article');
 select throws_like($$select record_store_receipt(pg_temp.fac(), 'DELIVERY', jsonb_build_array(jsonb_build_object('item_id', pg_temp.item('Papier essai'), 'quantity', 5)),
   pg_temp.sup('Papeterie'), 'F-1')$$, '%attend cet article%', 'un article commandé ne se reçoit pas à part');
 select throws_ok($$select pg_temp.recv('BUR', '[]')$$, '22023', null, 'rien de livré');

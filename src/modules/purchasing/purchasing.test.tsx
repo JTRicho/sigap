@@ -371,14 +371,14 @@ describe('demandes d’achat', () => {
     loginAs(MAGASINIER)
     const need = { stock_unit: 'ramette', units_per_unit: 5, maximum_level: null, quantity_expected: 0 }
     service.listStoreNeeds.mockResolvedValue([
-      { ...need, item_id: 'm-gants', product_id: 'p-para', kind: 'MEDICAL', name: 'Paracétamol 500 mg', unit_label: 'boîte', critical_level: 500, quantity_available: 100, suggested_quantity: 9 },
-      { ...need, item_id: 'm-pap', product_id: null, kind: 'GENERAL', name: 'Papier A4', unit_label: 'carton', critical_level: 20, quantity_available: 5, suggested_quantity: 7 },
+      { ...need, item_id: 'm-gants', product_id: 'p-para', kind: 'MEDICAL', name: 'Paracétamol 500 mg', unit_label: 'boîte', order_level: 500, lead_days: null, quantity_available: 100, suggested_quantity: 9 },
+      { ...need, item_id: 'm-pap', product_id: null, kind: 'GENERAL', name: 'Papier A4', unit_label: 'carton', order_level: 20, lead_days: 12, quantity_available: 5, suggested_quantity: 7 },
     ])
     vi.mocked(storeService.getStock).mockResolvedValue([{
       item_id: 'm-pap', kind: 'GENERAL', name: 'Papier A4', unit_label: 'ramette', purchase_unit: 'carton', units_per_purchase_unit: 5, status: 'ACTIVE',
     } as never])
     renderAt('/demandes/nouvelle?type=achat-non-medical')
-    expect(await screen.findByText(/Papier A4 : 5 ramettes en stock pour un seuil critique de 20/)).toBeInTheDocument()
+    expect(await screen.findByText(/Papier A4\. Disponible : 5 ramettes ; achat proposé à 20\. À acheter : 7 × carton, livré d’habitude en 12 jours/)).toBeInTheDocument()
     expect(screen.queryByText(/Paracétamol/)).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Ajouter cet article' }))
     expect(screen.queryByRole('radio')).not.toBeInTheDocument()
@@ -506,12 +506,12 @@ describe('décision', () => {
       request_id: 'r1', request_number: 'DA-2026-000001', content_round: 2, service_name: null, reason: 'Seuil critique', priority: 'URGENT', needed_by: null,
       requested_at: '2026-12-24T09:00:00Z', requested_by_name: 'Koffi', status: 'TO_PRICE', can_advise: true,
       opinion: null, opinion_reason: null, advised_at: null, advised_by_name: null,
-      items: [{ description: 'Gants', quantity: 5, unit_label: 'boîte', units_per_unit: 100, notes: null, stock_unit: 'paire', store_available: 40, critical_level: 100, pharmacy_available: 12, pharmacy_minimum: 0 }],
+      items: [{ description: 'Gants', quantity: 5, unit_label: 'boîte', units_per_unit: 100, notes: null, stock_unit: 'paire', store_available: 40, order_level: 100, pharmacy_available: 12, pharmacy_minimum: 0 }],
     }])
     const router = renderAt('/achats')
     const request1 = await screen.findByRole('article', { name: 'Demande DA-2026-000001' })
     expect(router.state.location.pathname).toBe('/achats/avis')
-    expect(request1).toHaveTextContent('40 paires (seuil critique : 100)')
+    expect(request1).toHaveTextContent('40 paires (niveau d’achat : 100)')
     expect(request1).not.toHaveTextContent('FCFA')
     await userEvent.click(within(request1).getByRole('radio', { name: /^Avis défavorable/ }))
     await userEvent.type(within(request1).getByLabelText(/^Motif/), 'Stock suffisant')

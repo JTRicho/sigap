@@ -50,6 +50,24 @@ export function useCategories() {
 export function useItemSheet(by: { itemId: string } | { productId: string }) {
   return useQuery({ queryKey: [root, 'item-sheet', by], queryFn: () => service.getItemSheet(by) })
 }
+export function useCategoryRules(facilityId: string) {
+  return useQuery({ queryKey: [root, 'category-rules', facilityId], queryFn: () => service.listCategoryRules(facilityId), enabled: facilityId !== '' })
+}
+export function useLotStates(facilityId: string) {
+  return useQuery({ queryKey: [root, 'lot-states', facilityId], queryFn: () => service.listLotStates(facilityId), enabled: facilityId !== '' })
+}
+export function useLotHolds(facilityId: string, search: string) {
+  return useInfiniteQuery({
+    queryKey: [root, 'lot-holds', facilityId, search],
+    queryFn: ({ pageParam }) => service.listLotHolds(facilityId, search, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last, all) => (last.length === service.HISTORY_PAGE ? all.length * service.HISTORY_PAGE : undefined),
+    enabled: facilityId !== '',
+  })
+}
+export function useAlerts(facilityId: string) {
+  return useQuery({ queryKey: [root, 'alerts', facilityId], queryFn: () => service.listAlerts(facilityId), enabled: facilityId !== '' })
+}
 export function useHistory(filter: HistoryFilter) {
   return useInfiniteQuery({
     queryKey: [root, 'history', filter],
@@ -63,7 +81,29 @@ export function useHistory(filter: HistoryFilter) {
 /** Rechargé après succès ET après refus : un refus vient souvent de données périmées à l'écran. */
 function useInvalidate() {
   const queryClient = useQueryClient()
-  return () => queryClient.invalidateQueries({ queryKey: [root] })
+  return () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: [root] }),
+    // Un seuil change les achats proposés.
+    queryClient.invalidateQueries({ queryKey: ['purchasing'] }),
+  ])
+}
+export function useSaveRule() {
+  return useMutation({ mutationFn: service.saveRule, onSettled: useInvalidate() })
+}
+export function useSaveCategoryRule() {
+  return useMutation({ mutationFn: service.saveCategoryRule, onSettled: useInvalidate() })
+}
+export function useSetLotTracking() {
+  return useMutation({ mutationFn: service.setLotTracking, onSettled: useInvalidate() })
+}
+export function useHoldLot() {
+  return useMutation({ mutationFn: service.holdLot, onSettled: useInvalidate() })
+}
+export function useReleaseLot() {
+  return useMutation({ mutationFn: service.releaseLot, onSettled: useInvalidate() })
+}
+export function useSaveAlert() {
+  return useMutation({ mutationFn: service.saveAlert, onSettled: useInvalidate() })
 }
 export function useSaveLocation() {
   return useMutation({ mutationFn: service.saveLocation, onSettled: useInvalidate() })

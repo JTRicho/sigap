@@ -7,8 +7,8 @@ import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
 import * as purchasingService from '@/modules/purchasing/services/purchasingService'
-import { checkLevels, checkServe, checkTransfer, deliveryLineIssue, receiptLineIssue, requestLineIssue, type DeliveryLineDraft, type ReceiptLineDraft, type RequestLineDraft } from './components/storeChecks'
-import { toRestock } from './components/storeDisplay'
+import { checkLevels, checkRule, checkServe, checkTransfer, deliveryLineIssue, receiptLineIssue, requestLineIssue, type DeliveryLineDraft, type ReceiptLineDraft, type RequestLineDraft } from './components/storeChecks'
+import { orderLevel, restockText } from './components/storeDisplay'
 import * as storeService from './services/storeService'
 import * as settingsService from './services/storeSettingsService'
 import type { AvailabilityRow, Handover, HandoverLine, RequestDetail, StockRow, StoreDelivery, StoreRequest, StoreRequestItemRow } from './types'
@@ -44,12 +44,14 @@ const PHARMACIEN: UserContext = { ...BASE, userId: 'u-ph', displayName: 'Dr Agos
 function stock(over: Partial<StockRow> = {}): StockRow {
   return {
     item_id: 'i-pap', kind: 'GENERAL', category_id: 'c-bur', category: 'Fournitures de bureau', subcategory: null, code: '', name: 'Papier A4', unit_label: 'ramette', purchase_unit: 'carton', units_per_purchase_unit: 5, issue_unit: null, consumption_unit: null, units: [{ unit: 'carton', units: 5, smaller: false }],
-    status: 'ACTIVE', location_code: 'MAG01-R001', stock_places: null, quantity_to_put_away: 0, critical_level: 10, maximum_level: 40, quantity_available: 8, quantity_blocked: 0, quantity_expired: 0,
-    quantity_awaited: 0, next_expiry: '', at_critical: true, out_of_stock: false, expiring_soon: false, stock_value: 20000, updated_at: 'v1', ...over,
+    status: 'ACTIVE', location_code: 'MAG01-R001', stock_places: null, quantity_to_put_away: 0, home_location_id: 'l2', storage_instructions: null,
+    is_watched: true, critical_level: 10, safety_level: null, minimum_level: null, maximum_level: 40, lead_days: null, reorder_quantity: null, own_lot_tracking: null, lot_tracking: 'NONE', rule_updated_at: 'r1',
+    quantity_physical: 8, quantity_usable: 8, quantity_reserved: 0, quantity_available: 8, quantity_blocked: 0, quantity_expired: 0, quantity_awaited: 0, quantity_expected: 0, quantity_in_progress: 0, quantity_issued: 0,
+    next_expiry: null, expiry_days: null, alerts: ['CRITICAL'], suggested_quantity: 35, stock_value: 20000, updated_at: 'v1', ...over,
   }
 }
-const SAVON = stock({ item_id: 'i-sav', name: 'Savon liquide', category: 'Produits d’entretien', unit_label: 'bidon', units_per_purchase_unit: 1, units: [], quantity_available: 30, at_critical: false })
-const GANTS = stock({ item_id: 'i-gan', name: 'Gants', kind: 'MEDICAL', category: 'Consommables', unit_label: 'paire', at_critical: false, units_per_purchase_unit: 50, units: [{ unit: 'carton', units: 50, smaller: false }] })
+const SAVON = stock({ item_id: 'i-sav', name: 'Savon liquide', category: 'Produits d’entretien', unit_label: 'bidon', units_per_purchase_unit: 1, units: [], quantity_physical: 30, quantity_usable: 30, quantity_available: 30, alerts: [], suggested_quantity: 0 })
+const GANTS = stock({ item_id: 'i-gan', name: 'Gants', kind: 'MEDICAL', category: 'Consommables', unit_label: 'paire', lot_tracking: 'REQUIRED', alerts: [], suggested_quantity: 0, units_per_purchase_unit: 50, units: [{ unit: 'carton', units: 50, smaller: false }] })
 
 function request(over: Partial<StoreRequest> = {}): StoreRequest {
   return {
@@ -81,11 +83,11 @@ const AVAILABLE: AvailabilityRow[] = [
 ]
 
 const DELIVERY: StoreDelivery = {
-  order_id: 'bc1', order_number: 'BC-2026-000004', supplier_name: 'Grossiste', health: true, medical: true, order_date: '2026-12-20', expected_on: '2026-12-21',
+  order_id: 'bc1', order_number: 'BC-2026-000004', supplier_name: 'Grossiste', health: true, medical: true, order_date: '2026-12-20', expected_on: '2026-12-21', due_on: '2026-12-21', is_late: true,
   requester_name: 'Firmin', service_name: null, can_receive: true,
   items: [
-    { order_item_id: 'oi1', description: 'Gants', unit_label: 'boîte', store_item_id: 'i-gan', stock_unit: 'paire', units_per_unit: 50, quantity_ordered: 10, units_received: 100, units_left: 400, packaging_changed: false },
-    { order_item_id: 'oi2', description: 'Seringues', unit_label: 'boîte', store_item_id: 'i-ser', stock_unit: 'seringue', units_per_unit: 100, quantity_ordered: 2, units_received: 0, units_left: 200, packaging_changed: false },
+    { order_item_id: 'oi1', description: 'Gants', unit_label: 'boîte', store_item_id: 'i-gan', stock_unit: 'paire', units_per_unit: 50, quantity_ordered: 10, units_received: 100, units_left: 400, packaging_changed: false, lot_tracking: 'REQUIRED' },
+    { order_item_id: 'oi2', description: 'Seringues', unit_label: 'boîte', store_item_id: 'i-ser', stock_unit: 'seringue', units_per_unit: 100, quantity_ordered: 2, units_received: 0, units_left: 200, packaging_changed: false, lot_tracking: 'REQUIRED' },
   ],
 }
 
@@ -135,10 +137,23 @@ describe('contrôles', () => {
     expect(checkLevels('10', '10')).toMatch(/dépasser/)
     expect(checkLevels('', '')).toMatch(/seuil critique/)
   })
-  it('propose de remonter au maximum, sinon au double du seuil', () => {
-    expect(toRestock(stock())).toBe(32)
-    expect(toRestock(stock({ maximum_level: null as never }))).toBe(12)
-    expect(toRestock(stock({ quantity_available: 50 }))).toBe(0)
+  it('les niveaux d’un article vont du plus petit au plus grand', () => {
+    const v = { watched: true, critical: '10', safety: '', minimum: '20', maximum: '40', leadDays: '', reorder: '', reason: '' }
+    expect(checkRule(v, true)).toBeNull()
+    expect(checkRule({ ...v, safety: '5' }, true)).toMatch(/sécurité/)
+    expect(checkRule({ ...v, minimum: '9' }, true)).toMatch(/minimum/)
+    expect(checkRule({ ...v, maximum: '20' }, true)).toMatch(/maximum/)
+    expect(checkRule({ ...v, leadDays: '400' }, true)).toMatch(/365/)
+    expect(checkRule({ ...v, watched: false }, true)).toMatch(/pourquoi/)
+    expect(checkRule({ ...v, watched: false }, false)).toBeNull()
+  })
+  it('l’achat se propose au minimum, sinon à la sécurité, sinon au seuil critique', () => {
+    expect(orderLevel(stock())).toBe(10)
+    expect(orderLevel(stock({ safety_level: 12 }))).toBe(12)
+    expect(orderLevel(stock({ safety_level: 12, minimum_level: 20 }))).toBe(20)
+    expect(orderLevel(stock({ critical_level: 0 }))).toBeNull()
+    expect(orderLevel(stock({ is_watched: false }))).toBeNull()
+    expect(restockText(stock())).toBe('7 cartons (35 ramettes)')
   })
   it('un produit médical entre avec son lot et une péremption à venir', () => {
     const l: ReceiptLineDraft = { key: 'a', itemId: 'i-gan', batchNumber: '', expiry: '', quantity: '5', counted: null, cost: '' }
@@ -150,7 +165,7 @@ describe('contrôles', () => {
   it('une livraison ne dépasse pas la commande, tous lots ensemble', () => {
     const gants = DELIVERY.items[0]
     const l: DeliveryLineDraft = { key: 'a', orderItemId: 'oi1', batchNumber: 'G1', expiry: '03/2028', quantity: '8', inPacks: true, rejected: '', rejectReason: '' }
-    const check = (line: DeliveryLineDraft, others: DeliveryLineDraft[] = [], item = gants, health = true) => deliveryLineIssue(line, [line, ...others], item, health, '2026-12-28')
+    const check = (line: DeliveryLineDraft, others: DeliveryLineDraft[] = [], item = gants) => deliveryLineIssue(line, [line, ...others], item, '2026-12-28')
     expect(check(l)).toBeNull()
     expect(check({ ...l, quantity: '' })).toMatch(/écrivez 0/)
     expect(check({ ...l, quantity: '9' })).toMatch(/^il reste 8 boîtes/)
@@ -163,7 +178,9 @@ describe('contrôles', () => {
     expect(check({ ...l, quantity: '', rejected: '1', rejectReason: 'mouillée' })).toBeNull()
     expect(check({ ...l, rejected: '11', rejectReason: 'mouillées' })).toMatch(/vérifiez le nombre/)
     expect(check({ ...l, quantity: '0', rejected: '6', rejectReason: 'x' }, [{ ...l, key: 'b', quantity: '0', rejected: '6', rejectReason: 'x' }])).toMatch(/vérifiez le nombre/)
-    expect(check({ ...l, batchNumber: '', expiry: '' }, [], gants, false)).toBeNull()
+    expect(check({ ...l, batchNumber: '', expiry: '' }, [], { ...gants, lot_tracking: 'NONE' })).toBeNull()
+    expect(check({ ...l, batchNumber: '', expiry: '' }, [], { ...gants, lot_tracking: 'OPTIONAL' })).toBeNull()
+    expect(check({ ...l, expiry: '' }, [], { ...gants, lot_tracking: 'OPTIONAL' })).toMatch(/péremption/)
     expect(check({ ...l, batchNumber: '', expiry: '' }, [], { ...gants, store_item_id: null })).toBeNull()
   })
   it('un article se demande une fois, ou se décrit', () => {
@@ -345,7 +362,7 @@ describe('magasinier', () => {
     loginAs(MAGASINIER)
     service.getStock.mockResolvedValue([stock({ subcategory: 'Papeterie' }), SAVON, GANTS])
     renderAt('/magasin')
-    expect(await screen.findByText('Fournitures de bureau › Papeterie', { selector: 'td' })).toBeInTheDocument()
+    expect(await screen.findByText(/^Fournitures de bureau › Papeterie/, { selector: 'td div' })).toBeInTheDocument()
     await userEvent.selectOptions(screen.getByLabelText('Catégorie'), 'Fournitures de bureau')
     expect(screen.queryByText('Savon liquide')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Papier A4' })).toBeInTheDocument()

@@ -1,6 +1,6 @@
 import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { equivalenceText } from './units'
-import type { CategoryRow, StockRow } from '../types'
+import type { AlertKey, CategoryRow, HistoryValue, HoldType, LotState, LotTracking, StockRow } from '../types'
 
 /** « Fournitures de bureau › Papeterie ». */
 export function categoryLabel(r: { category: string; subcategory: string | null }): string {
@@ -63,17 +63,44 @@ export function forWhom(r: { destination: string; service_name: string | null })
   return r.destination === 'PHARMACY' ? 'Pharmacie' : (r.service_name ?? '—')
 }
 
-/** Quantité à racheter pour revenir au stock maximum (sinon au double du seuil). */
-export function toRestock(r: Pick<StockRow, 'critical_level' | 'maximum_level' | 'quantity_available'>): number {
-  return Math.max(0, (r.maximum_level ?? r.critical_level * 2) - r.quantity_available)
+/** « 100 cartons (10 000 seringues) » : ce qui se commande, dans l'emballage d'achat. La base a déjà arrondi à l'emballage. */
+export function restockText(r: Pick<StockRow, 'suggested_quantity' | 'purchase_unit' | 'units_per_purchase_unit' | 'unit_label'>): string {
+  const units = formatQty(r.suggested_quantity, r.unit_label)
+  return !r.purchase_unit || r.units_per_purchase_unit <= 1 ? units : `${formatQty(r.suggested_quantity / r.units_per_purchase_unit, r.purchase_unit)} (${units})`
 }
 
-/** « 100 cartons (10 000 seringues) » : ce qui se commande, dans l'emballage d'achat. */
-export function restockText(r: StockRow): string {
-  const units = toRestock(r)
-  if (!r.purchase_unit || r.units_per_purchase_unit <= 1) return formatQty(units, r.unit_label)
-  const packs = Math.ceil(units / r.units_per_purchase_unit)
-  return `${formatQty(packs, r.purchase_unit)} (${formatQty(packs * r.units_per_purchase_unit, r.unit_label)})`
+/** Niveau où un achat se propose : le minimum, sinon le stock de sécurité, sinon le seuil critique ; null : aucun. */
+export function orderLevel(r: Pick<StockRow, 'is_watched' | 'critical_level' | 'safety_level' | 'minimum_level'>): number | null {
+  return r.is_watched ? r.minimum_level ?? r.safety_level ?? (r.critical_level || null) : null
+}
+
+// ---------------------------------------------------------------- lots, alertes
+export const TRACKING: Record<LotTracking, string> = { REQUIRED: 'obligatoire', OPTIONAL: 'facultatif', NONE: 'sans numéro de lot' }
+export const TRACKING_OPTIONS = [{ value: 'REQUIRED', label: 'Obligatoire' }, { value: 'OPTIONAL', label: 'Facultatif' }, { value: 'NONE', label: 'Sans numéro de lot' }]
+export const HOLDS: Record<HoldType, string> = { QUARANTINE: 'En quarantaine', BLOCKED: 'Bloqué' }
+export const LOT_STATES: Record<LotState, { label: string; tone: 'green' | 'amber' | 'red' }> = {
+  USABLE: { label: 'Disponible', tone: 'green' },
+  QUARANTINE: { label: HOLDS.QUARANTINE, tone: 'amber' },
+  BLOCKED: { label: HOLDS.BLOCKED, tone: 'red' },
+  RECALLED: { label: 'Rappelé par la pharmacie', tone: 'red' },
+  EXPIRED: { label: 'Périmé, à sortir', tone: 'red' },
+}
+export const ALERTS: Record<AlertKey, { label: string; text: string }> = {
+  OUT_OF_STOCK: { label: 'Rupture', text: 'Plus rien d’utilisable en stock.' },
+  CRITICAL: { label: 'Seuil critique atteint', text: 'Le disponible est au seuil critique de l’article, ou en dessous.' },
+  MINIMUM: { label: 'Sous le minimum', text: 'Le disponible est au stock minimum de l’article (à défaut, à son stock de sécurité), ou en dessous.' },
+  EXPIRED: { label: 'Lot périmé', text: 'Un lot périmé est encore dans le stock : il ne sort plus, il reste à le retirer.' },
+  EXPIRING: { label: 'Péremption proche', text: 'Un lot périme avant l’un de ces délais. Vous pouvez en choisir jusqu’à trois.' },
+  HELD: { label: 'Lot bloqué ou en quarantaine', text: 'Un lot attend une décision : le remettre en stock, ou le sortir.' },
+  DELIVERY: { label: 'Livraison en retard', text: 'Une commande n’est pas arrivée à la date prévue, ou après le délai habituel de l’article.' },
+  PURCHASE: { label: 'Demande d’achat sans réponse', text: 'Une demande d’achat que vous avez envoyée attend un prix ou un accord.' },
+  NO_LEVEL: { label: 'Article sans niveau d’alerte', text: 'Un article en stock n’a ni seuil critique, ni minimum : rien ne préviendra quand il manquera.' },
+}
+/** « 90, 60 et 30 jours ». */
+export function daysText(days: number[]): string {
+  const last = days[days.length - 1]
+  const all = days.length > 1 ? `${days.slice(0, -1).join(', ')} et ${last}` : String(last)
+  return `${all} ${days.length === 1 && last < 2 ? 'jour' : 'jours'}`
 }
 
 // ---------------------------------------------------------------- paramètres
@@ -101,7 +128,11 @@ export const HISTORY_SECTIONS: Record<string, string> = {
   DESTINATIONS: 'Destinations',
   UNITS: 'Unités et conditionnements',
   CATEGORIES: 'Catégories',
-  ITEMS: 'Fiches et seuils des articles',
+  RULES: 'Règles de stock',
+  CATEGORY_RULES: 'Règles par catégorie',
+  LOTS: 'Lots en quarantaine ou bloqués',
+  ALERTS: 'Alertes',
+  ITEMS: 'Fiches des articles',
 }
 
 export const HISTORY_FIELDS: Record<string, string> = {
@@ -128,6 +159,18 @@ export const HISTORY_FIELDS: Record<string, string> = {
   units_per_purchase_unit: 'Unités par emballage',
   critical_level: 'Seuil critique',
   maximum_level: 'Stock maximum',
+  safety_level: 'Stock de sécurité',
+  minimum_level: 'Stock minimum',
+  is_watched: 'Surveillé',
+  lead_days: 'Délai de livraison (jours)',
+  reorder_quantity: 'Quantité à commander',
+  lot_tracking: 'Numéro de lot',
+  location_id: 'Emplacement proposé',
+  instructions: 'Consigne de rangement',
+  hold_type: 'État du lot',
+  reason: 'Motif',
+  end_reason: 'Suite donnée',
+  delays: 'Délais',
   storage_location: 'Emplacement (ancien texte)',
   notes: 'Remarques',
   status: 'État',
@@ -136,8 +179,12 @@ export const HISTORY_FIELDS: Record<string, string> = {
 
 const ITEM_STATUS: Record<string, string> = { ACTIVE: 'en service', SUSPENDED: 'suspendu', WITHDRAWN: 'abandonné' }
 
-export function historyValue(field: string, value: string | number | boolean | null): string {
+export function historyValue(field: string, value: HistoryValue): string {
+  if (field === 'lot_tracking') return value === null ? 'comme la catégorie' : TRACKING[value as LotTracking] ?? String(value)
   if (value === null || value === '') return 'aucun'
+  if (Array.isArray(value)) return value.length === 0 ? 'aucun' : daysText(value)
+  if (field === 'critical_level' && value === 0) return 'aucun'
+  if (field === 'hold_type') return HOLDS[value as HoldType] ?? String(value)
   if (typeof value === 'boolean') return value ? 'oui' : 'non'
   if (field === 'service_type') return SERVICE_TYPES[value] ?? String(value)
   if (field === 'category') return OLD_CATEGORIES[value] ?? String(value)

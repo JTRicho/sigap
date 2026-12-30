@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { useCan } from '@/core/auth/useAuth'
+import { useAuth, useCan } from '@/core/auth/useAuth'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
 import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
-import { useSaveItem, useSetLevels } from '../hooks/useStore'
+import { useSaveItem } from '../hooks/useStore'
 import { useCategories, useUnits } from '../hooks/useStoreSettings'
 import type { StoreItemRow } from '../types'
 import { CategorySelect } from './CategorySelect'
@@ -17,6 +17,7 @@ import { unitOptions } from './units'
 /** Fiche d'une fourniture. */
 export function ItemForm({ item, onDone, onCancel }: { item: StoreItemRow | null; onDone: (saved: StoreItemRow) => void; onCancel: () => void }) {
   const save = useSaveItem()
+  const { user } = useAuth()
   const categories = useCategories()
   const units = useUnits()
   const canSet = useCan('store.manage_settings')
@@ -27,10 +28,12 @@ export function ItemForm({ item, onDone, onCancel }: { item: StoreItemRow | null
     notes: item?.notes ?? '', withdrawn: item?.status === 'WITHDRAWN', statusReason: item?.status_reason ?? '',
   })
   const [perPack, setPerPack] = useState(String(item?.units_per_purchase_unit ?? ''))
-  const [critical, setCritical] = useState(String(item?.critical_level ?? ''))
-  const [maximum, setMaximum] = useState(String(item?.maximum_level ?? ''))
+  const [critical, setCritical] = useState('')
+  const [maximum, setMaximum] = useState('')
   const [error, setError] = useState<string | null>(null)
   const set = (patch: Partial<typeof v>) => setV((old) => ({ ...old, ...patch }))
+  // Ensuite, les seuils se changent dans les règles de stock.
+  const withLevels = !item && canSet
   const busy = save.isPending
   const message = error ?? save.error?.message ?? categories.error?.message ?? units.error?.message
   const list = units.data ?? []
@@ -39,12 +42,12 @@ export function ItemForm({ item, onDone, onCancel }: { item: StoreItemRow | null
     <form noValidate aria-label={item ? 'Modifier la fourniture' : 'Nouvelle fourniture'} className="max-w-4xl space-y-3" onSubmit={(e) => {
       e.preventDefault()
       if (busy) return
-      const problem = checkItem(v, perPack) ?? checkLevels(critical, maximum)
+      const problem = checkItem(v, perPack) ?? (withLevels ? checkLevels(critical || '0', maximum) : null)
       setError(problem)
       if (problem) return
       save.mutate({
         ...v, id: item?.id ?? null, unitsPerPurchaseUnit: v.purchaseUnit.trim() ? parseWhole(perPack) ?? 1 : 1,
-        criticalLevel: parseWhole(critical) ?? 0, maximumLevel: parseWhole(maximum), expectedUpdatedAt,
+        criticalLevel: withLevels ? parseWhole(critical) : null, maximumLevel: withLevels ? parseWhole(maximum) : null, expectedUpdatedAt, facilityId: user?.facilityId ?? '',
       }, { onSuccess: onDone })
     }}>
       <div className="grid gap-3 sm:grid-cols-3">
@@ -67,8 +70,12 @@ export function ItemForm({ item, onDone, onCancel }: { item: StoreItemRow | null
             {canSet && <p className="text-xs text-slate-600 sm:col-span-3">Une unité manque ? Ajoutez-la dans <Link className="underline" to="/magasin/parametres/unites">Unités et conditionnements</Link>. Les autres emballages de l’article se règlent ensuite, sur sa fiche.</p>}
           </>
         )}
-        <TextField label="Seuil critique (0 : ne pas surveiller)" inputMode="numeric" value={critical} disabled={busy} onChange={(e) => setCritical(numberInput(e.target.value))} />
-        <TextField label="Stock maximum (facult.)" inputMode="numeric" value={maximum} disabled={busy} onChange={(e) => setMaximum(numberInput(e.target.value))} />
+        {withLevels && (
+          <>
+            <TextField label="Seuil critique (facult.)" inputMode="numeric" value={critical} disabled={busy} onChange={(e) => setCritical(numberInput(e.target.value))} />
+            <TextField label="Stock maximum (facult.)" inputMode="numeric" value={maximum} disabled={busy} onChange={(e) => setMaximum(numberInput(e.target.value))} />
+          </>
+        )}
         <TextField label="Remarques (facult.)" className="sm:col-span-3" value={v.notes} maxLength={300} disabled={busy} onChange={(e) => set({ notes: e.target.value })} />
       </div>
       {item && (
@@ -82,40 +89,6 @@ export function ItemForm({ item, onDone, onCancel }: { item: StoreItemRow | null
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={busy}>{busy ? 'Envoi…' : 'Enregistrer'}</Button>
         {!busy && <Button variant="outline" onClick={onCancel}>Revenir</Button>}
-      </div>
-    </form>
-  )
-}
-
-/** Produit médical : sa fiche est tenue par le pharmacien, le magasinier règle le seuil. */
-export function LevelsForm({ item, onDone }: { item: StoreItemRow; onDone: () => void }) {
-  const save = useSetLevels()
-  const [expectedUpdatedAt] = useState(item.updated_at)
-  const [critical, setCritical] = useState(String(item.critical_level))
-  const [maximum, setMaximum] = useState(String(item.maximum_level ?? ''))
-  const [error, setError] = useState<string | null>(null)
-  const busy = save.isPending
-  const message = error ?? save.error?.message
-  return (
-    <form noValidate aria-label="Régler le seuil critique" className="max-w-3xl space-y-3 rounded-sm border border-slate-300 p-3" onSubmit={(e) => {
-      e.preventDefault()
-      if (busy) return
-      const problem = checkLevels(critical, maximum)
-      setError(problem)
-      if (!problem) {
-        save.mutate({ id: item.id, criticalLevel: parseWhole(critical) ?? 0, maximumLevel: parseWhole(maximum), expectedUpdatedAt },
-          { onSuccess: onDone })
-      }
-    }}>
-      <p className="text-sm">Le nom et l’unité de ce produit viennent de sa fiche à la pharmacie.</p>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <TextField label="Seuil critique (0 : ne pas surveiller)" inputMode="numeric" value={critical} disabled={busy} onChange={(e) => setCritical(numberInput(e.target.value))} />
-        <TextField label="Stock maximum (facult.)" inputMode="numeric" value={maximum} disabled={busy} onChange={(e) => setMaximum(numberInput(e.target.value))} />
-      </div>
-      {message && <ErrorText>{message}</ErrorText>}
-      <div className="flex gap-2">
-        <Button type="submit" variant="module" disabled={busy}>{busy ? 'Envoi…' : 'Enregistrer'}</Button>
-        {!busy && <Button variant="outline" onClick={onDone}>Revenir</Button>}
       </div>
     </form>
   )

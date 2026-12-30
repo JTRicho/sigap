@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import { useAuth } from '@/core/auth/useAuth'
+import { useAuth, useCan } from '@/core/auth/useAuth'
 import { Icon, type IconName } from '@/core/ui/Icon'
 import { SettingsPage } from '../components/SettingsParts'
-import { useCategories, useDestinations, useLocationCounts, useLocations, useUnits } from '../hooks/useStoreSettings'
+import { daysText, orderLevel } from '../components/storeDisplay'
+import { useStock } from '../hooks/useStore'
+import { useAlerts, useCategories, useDestinations, useLocationCounts, useLocations, useLotStates, useUnits } from '../hooks/useStoreSettings'
 
 function Card({ to, icon, title, status, children }: { to: string; icon: IconName; title: string; status?: ReactNode; children: ReactNode }) {
   return (
@@ -19,8 +21,47 @@ function Card({ to, icon, title, status, children }: { to: string; icon: IconNam
 
 const count = (n: number, one: string, many: string) => (n === 0 ? `aucun ${one}` : n === 1 ? `1 ${one}` : `${n} ${many}`)
 
+/** Règles, lots, alertes et historique : lus aussi par qui consulte le magasin sans le régler. */
+function RuleCards({ facilityId }: { facilityId: string }) {
+  const stock = useStock(facilityId)
+  const lots = useLotStates(facilityId)
+  const alerts = useAlerts(facilityId)
+  const without = stock.data?.filter((r) => r.status === 'ACTIVE' && r.is_watched && orderLevel(r) === null).length
+  const held = lots.data?.filter((l) => l.hold_id !== null || l.state === 'RECALLED').length
+  const off = alerts.data?.filter((a) => !a.is_active).length
+  const expiring = alerts.data?.find((a) => a.alert_key === 'EXPIRING' && a.is_active)
+  return (
+    <>
+      <Card to="regles" icon="chart" title="Règles de stock" status={stock.isError ? 'nombre indisponible' : without !== undefined && (without === 0 ? 'tous les articles sont réglés' : `${count(without, 'article', 'articles')} sans niveau d’alerte`)}>
+        Seuil critique, minimum, maximum et délai de chaque article ; rangement de chaque catégorie.
+      </Card>
+      <Card to="lots" icon="lock" title="Lots et péremptions" status={lots.isError ? 'nombre indisponible' : held !== undefined && (held === 0 ? 'aucun lot bloqué ni en quarantaine' : `${count(held, 'lot', 'lots')} en quarantaine, bloqué${held > 1 ? 's' : ''} ou rappelé${held > 1 ? 's' : ''}`)}>
+        Mettre un lot en quarantaine, le bloquer, le remettre en stock ; articles qui exigent un numéro de lot.
+      </Card>
+      <Card to="alertes" icon="alert" title="Alertes" status={alerts.isError ? 'état indisponible' : off !== undefined && [off === 0 ? 'toutes activées' : count(off, 'alerte désactivée', 'alertes désactivées'), expiring && `péremption à ${daysText(expiring.delays)}`].filter(Boolean).join(', ')}>
+        Ce que SIGAP signale au magasinier, et combien de jours à l’avance.
+      </Card>
+    </>
+  )
+}
+
+const History = () => <Card to="historique" icon="clipboard-check" title="Historique">Qui a changé un réglage, quand, et la valeur d’avant.</Card>
+
 /** Accueil des paramètres du magasin : une carte par rubrique. */
 export function StoreSettingsPage() {
+  const { user } = useAuth()
+  const storekeeper = useCan('store.manage_settings')
+  if (storekeeper) return <AllSettings />
+  return (
+    <SettingsPage title="règles et alertes">
+      <p className="mb-4 max-w-5xl text-sm text-slate-700">Vous consultez ces réglages ; le magasinier les change.</p>
+      <ul className="grid max-w-5xl gap-4 sm:grid-cols-2"><RuleCards facilityId={user?.facilityId ?? ''} /><History /></ul>
+      <p className="mt-5 text-sm"><Link className="text-(--mod) underline" to="/magasin">← Retour au stock</Link></p>
+    </SettingsPage>
+  )
+}
+
+function AllSettings() {
   const { user } = useAuth()
   const facilityId = user?.facilityId ?? ''
   const locations = useLocations(facilityId)
@@ -48,9 +89,10 @@ export function StoreSettingsPage() {
         <Card to="categories" icon="folder" title="Catégories" status={categories.isError ? 'nombre indisponible' : categories.data && count(categories.data.filter((c) => c.is_active).length, 'catégorie', 'catégories')}>
           Les catégories et sous-catégories des articles, médicaux et non médicaux.
         </Card>
-        <Card to="historique" icon="clipboard-check" title="Historique">Qui a changé un réglage, quand, et la valeur d’avant.</Card>
+        <RuleCards facilityId={facilityId} />
+        <History />
       </ul>
-      <p className="mt-5 max-w-5xl text-sm text-slate-600">Les règles de stock, les lots, les motifs, les alertes et les inventaires s’ajouteront ici.</p>
+      <p className="mt-5 max-w-5xl text-sm text-slate-600">Les motifs et les inventaires s’ajouteront ici.</p>
     </SettingsPage>
   )
 }

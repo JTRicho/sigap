@@ -8,9 +8,9 @@ import { parseExpiry } from '@/modules/pharmacy/components/pharmacyChecks'
 import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
-import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
-import { useCorrectLot, useRecordExit, useSetLotBlocked } from '../hooks/useStore'
-import type { Counted, ExitType, Lot, PlaceRow } from '../types'
+import { useCorrectLot, useRecordExit } from '../hooks/useStore'
+import type { Counted, ExitType, Lot, LotStateRow, PlaceRow } from '../types'
+import { HoldActions } from './HoldActions'
 import { MoveForm, PlaceSelect } from './ItemPlaces'
 import { PLACE_GONE, placeKey, placeOf } from './locations'
 import { CountedTotal, UnitSelect } from './UnitSelect'
@@ -96,33 +96,22 @@ function CorrectForm({ lot, onDone }: { lot: Lot; onDone: () => void }) {
   )
 }
 
-export function LotActions({ lot, unit, units, places, primaryCode }: { lot: Lot; unit: string; units: Counted[]; places: PlaceRow[]; primaryCode: string | null }) {
-  const [open, setOpen] = useState<'move' | 'exit' | 'block' | 'correct' | null>(null)
-  const block = useSetLotBlocked()
-  const close = () => { setOpen(null); block.reset() }
-  const blocked = lot.blocked_at !== null
-  if (open === 'move') return <MoveForm lot={lot} unit={unit} units={units} places={places} primaryCode={primaryCode} onDone={close} />
+export function LotActions({ lot, state, unit, units, places, homeId }: { lot: Lot; state: LotStateRow | undefined; unit: string; units: Counted[]; places: PlaceRow[]; homeId: string }) {
+  const [open, setOpen] = useState<'move' | 'exit' | 'hold' | 'correct' | null>(null)
+  const close = () => setOpen(null)
+  if (open === 'move') return <MoveForm lot={lot} unit={unit} units={units} places={places} homeId={homeId} onDone={close} />
   if (open === 'exit') return <ExitForm lot={lot} unit={unit} units={units} places={places} onDone={close} />
   if (open === 'correct') return <CorrectForm lot={lot} onDone={close} />
-  if (open === 'block') {
-    return (
-      <ReasonForm title="Bloquer ce lot" label="Pourquoi le bloquer" placeholder="ex. rappel du fabricant, doute sur la qualité" submitLabel="Bloquer le lot"
-        missing="Indiquez pourquoi ce lot est bloqué." warning="Un lot bloqué ne se remet plus à personne, jusqu’à ce que vous le débloquiez." onDone={close}
-        action={{ mutateAsync: (reason) => block.mutateAsync({ lotId: lot.id, blocked: true, reason }), isPending: block.isPending, error: block.error }} />
-    )
-  }
   return (
-    <div className="space-y-1">
-      <div className="flex flex-wrap gap-2">
-        <Button variant="outline" disabled={places.length === 0} onClick={() => setOpen('move')}>{places.some((p) => p.location_id === null) ? 'Ranger…' : 'Déplacer…'}</Button>
-        <Button variant="outline" disabled={places.length === 0} onClick={() => setOpen('exit')}>Perte, casse…</Button>
-        {lot.batch_number && <Button variant="outline" onClick={() => setOpen('correct')}>Corriger le lot…</Button>}
-        <Button variant="outline" disabled={block.isPending}
-          onClick={() => (blocked ? block.mutate({ lotId: lot.id, blocked: false, reason: '' }) : setOpen('block'))}>
-          {blocked ? 'Débloquer' : 'Bloquer…'}
-        </Button>
-      </div>
-      {block.error && <ErrorText>{block.error.message}</ErrorText>}
+    <div className="flex flex-wrap gap-2">
+      {open === null && (
+        <>
+          <Button variant="outline" disabled={places.length === 0} onClick={() => setOpen('move')}>{places.some((p) => p.location_id === null) ? 'Ranger…' : 'Déplacer…'}</Button>
+          <Button variant="outline" disabled={places.length === 0} onClick={() => setOpen('exit')}>Perte, casse…</Button>
+          {lot.batch_number && <Button variant="outline" onClick={() => setOpen('correct')}>Corriger le lot…</Button>}
+        </>
+      )}
+      {state && <HoldActions lot={state} onOpen={(on) => setOpen(on ? 'hold' : null)} />}
     </div>
   )
 }

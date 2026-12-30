@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import { useAuth, useCan } from '@/core/auth/useAuth'
-import { formatDate, todayIso } from '@/core/format/dates'
+import { formatDate } from '@/core/format/dates'
 import { Badge } from '@/modules/pharmacy/components/Parts'
 import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { CategoryBadge, ErrorText } from '@/modules/purchasing/components/Parts'
@@ -9,13 +9,13 @@ import { unitsText } from '../components/storeChecks'
 import { useDeliveries } from '../hooks/useStore'
 import type { StoreDelivery } from '../types'
 
-function Expected({ delivery: d, today, canReceive }: { delivery: StoreDelivery; today: string; canReceive: boolean }) {
+function Expected({ delivery: d, canReceive }: { delivery: StoreDelivery; canReceive: boolean }) {
   return (
     <li className="space-y-1 rounded-sm border border-slate-200 p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p>
           <strong>{d.supplier_name}</strong>, commande {d.order_number} <CategoryBadge medical={d.medical} />
-          {d.expected_on && d.expected_on < today && <> <Badge tone="amber">En retard</Badge></>}
+          {d.is_late && <> <Badge tone="amber">En retard</Badge></>}
         </p>
         {d.can_receive && (
           <Link to={`/magasin/livraisons/${d.order_id}`} aria-label={`Noter la livraison de ${d.order_number}`}
@@ -23,7 +23,7 @@ function Expected({ delivery: d, today, canReceive }: { delivery: StoreDelivery;
         )}
       </div>
       <p className="text-xs text-slate-600">
-        {d.expected_on ? `Prévue le ${formatDate(d.expected_on)}` : 'Pas de date prévue'}, commandée le {formatDate(d.order_date)}.
+        {d.expected_on ? `Prévue le ${formatDate(d.expected_on)}` : d.due_on ? `Attendue vers le ${formatDate(d.due_on)}, d’après le délai habituel` : 'Pas de date prévue'}, commandée le {formatDate(d.order_date)}.
         {' '}Demandée par {d.requester_name}{d.service_name && ` pour ${d.service_name}`}.
       </p>
       <ul className="list-disc pl-5">
@@ -44,7 +44,6 @@ export function StoreDeliveriesPage() {
   const { user } = useAuth()
   const canReceive = useCan('store.receive')
   const list = useDeliveries(user?.facilityId ?? '')
-  const today = todayIso()
   return (
     <StorePage title="livraisons attendues">
       <div className="max-w-4xl space-y-4">
@@ -56,7 +55,7 @@ export function StoreDeliveriesPage() {
         {list.isPending ? <p className="text-slate-600">Chargement…</p>
           : list.isError ? <ErrorText>{list.error.message}</ErrorText>
             : list.data.length === 0 ? <p className="text-sm text-slate-600">Aucune livraison attendue.</p>
-              : <ul className="space-y-2">{list.data.map((d) => <Expected key={d.order_id} delivery={d} today={today} canReceive={canReceive} />)}</ul>}
+              : <ul className="space-y-2">{list.data.map((d) => <Expected key={d.order_id} delivery={d} canReceive={canReceive} />)}</ul>}
       </div>
     </StorePage>
   )

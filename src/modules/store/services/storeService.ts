@@ -1,7 +1,7 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
-  AvailabilityRow, Counted, Destination, ExitType, Handover, ItemDetail, ItemInput, LevelsInput, PharmacyNeed, Receipt, ReceiptDetail, ReceiptInput, ReceivedHandover, ReceiveDeliveryInput, NotedDelivery, Receiver,
+  AvailabilityRow, Counted, Destination, ExitType, Handover, ItemDetail, ItemInput, PharmacyNeed, Receipt, ReceiptDetail, ReceiptInput, ReceivedHandover, ReceiveDeliveryInput, NotedDelivery, Receiver,
   RequestDetail, ServeInput, StockRow, StoreDelivery, StoreHandoverRow, StoreItemRow, StoreLotRow, StoreMovementRow, StoreReceiptRow, StoreRequest,
   StoreRequestRow, StoreSupplier, SubmitInput, TransferLineInput,
 } from '../types'
@@ -44,7 +44,7 @@ const ITEM_NOT_FOUND = 'Cet article est introuvable, ou vous n’y avez pas acc�
 export async function getItem(id: string, facilityId: string): Promise<ItemDetail> {
   checkId(id, ITEM_NOT_FOUND)
   const db = getSupabase()
-  const [item, lots, movements, recalled] = await Promise.all([
+  const [item, lots, movements] = await Promise.all([
     db.from('store_items').select('*').eq('id', id).maybeSingle(),
     db.from('store_lots').select('*, receipt:store_receipts!store_lots_receipt(receipt_number, received_on)')
       .eq('item_id', id).eq('facility_id', facilityId).gt('quantity_available', 0)
@@ -53,9 +53,8 @@ export async function getItem(id: string, facilityId: string): Promise<ItemDetai
       .select('*, performer:profiles!store_movements_performed_by_fkey(display_name), lot:store_lots!store_movements_lot(batch_number), location:store_locations!store_movements_location(full_code)')
       // Un déplacement est écrit en deux mouvements : une seule ligne suffit.
       .eq('item_id', id).eq('facility_id', facilityId).neq('movement_type', 'MOVE_OUT').order('performed_at', { ascending: false }).limit(MOVEMENTS_LIMIT),
-    db.rpc('store_recalled_lots', { p_facility_id: facilityId, p_item_id: id }),
   ])
-  const failed = item.error ?? lots.error ?? movements.error ?? recalled.error
+  const failed = item.error ?? lots.error ?? movements.error
   if (failed) throw toServiceError(failed)
   if (!item.data) throw new ServiceError(ITEM_NOT_FOUND, 'P0002')
   type LotJoin = StoreLotRow & { receipt: { receipt_number: string; received_on: string } | null }
@@ -70,7 +69,7 @@ export async function getItem(id: string, facilityId: string): Promise<ItemDetai
   return {
     item: item.data,
     lots: (lots.data as unknown as LotJoin[]).map(({ receipt, ...l }) => ({
-      ...l, receipt_number: receipt?.receipt_number ?? null, received_on: receipt?.received_on ?? null, recalled: recalled.data?.includes(l.id) ?? false,
+      ...l, receipt_number: receipt?.receipt_number ?? null, received_on: receipt?.received_on ?? null,
     })),
     movements: (movements.data as unknown as MovementJoin[]).map(({ performer, lot, location, ...m }) => ({
       ...m, performed_by_name: performer?.display_name ?? null, batch_number: lot?.batch_number ?? null, location_code: location?.full_code ?? null, from_code: fromCode.get(m.moved_from_id ?? '') ?? null, corrected: corrected.has(m.id),
@@ -84,7 +83,7 @@ export async function saveItem(input: ItemInput): Promise<StoreItemRow> {
     p_name: input.name,
     p_category_id: input.categoryId,
     p_unit_label: input.unitLabel,
-    p_critical_level: input.criticalLevel,
+    p_critical_level: input.criticalLevel ?? undefined,
     p_maximum_level: input.maximumLevel ?? undefined,
     p_purchase_unit: opt(input.purchaseUnit),
     p_units_per_purchase_unit: input.unitsPerPurchaseUnit,
@@ -92,23 +91,10 @@ export async function saveItem(input: ItemInput): Promise<StoreItemRow> {
     p_status: input.withdrawn ? 'WITHDRAWN' : 'ACTIVE',
     p_status_reason: input.withdrawn ? opt(input.statusReason) : undefined,
     p_expected_updated_at: input.expectedUpdatedAt ?? undefined,
+    p_facility_id: input.facilityId,
   })
   if (error) throw toError(error)
   return data
-}
-
-export async function setLevels(input: LevelsInput): Promise<StoreItemRow> {
-  const { data, error } = await getSupabase().rpc('set_store_item_levels', {
-    p_id: input.id, p_critical_level: input.criticalLevel, p_maximum_level: input.maximumLevel as number,
-    p_expected_updated_at: input.expectedUpdatedAt,
-  })
-  if (error) throw toServiceError(error)
-  return data
-}
-
-export async function setLotBlocked(input: { lotId: string; blocked: boolean; reason: string }): Promise<void> {
-  const { error } = await getSupabase().rpc('set_store_lot_blocked', { p_lot_id: input.lotId, p_blocked: input.blocked, p_reason: input.reason })
-  if (error) throw toServiceError(error)
 }
 
 export async function recordExit(input: { lotId: string; type: ExitType; quantity: number; reason: string; requestId: string; locationId: string | null }): Promise<void> {
@@ -194,9 +180,9 @@ export async function listDeliveries(facilityId: string): Promise<StoreDelivery[
   for (const r of data) {
     const order = orders.get(r.order_id) ?? {
       order_id: r.order_id, order_number: r.order_number, supplier_name: r.supplier_name, health: r.health, medical: r.medical, order_date: r.order_date,
-      expected_on: r.expected_on, requester_name: r.requester_name, service_name: r.service_name, can_receive: r.can_receive, items: [],
+      expected_on: r.expected_on, due_on: r.due_on, is_late: r.is_late, requester_name: r.requester_name, service_name: r.service_name, can_receive: r.can_receive, items: [],
     }
-    order.items.push(r)
+    order.items.push(r as StoreDelivery['items'][number])
     orders.set(r.order_id, order)
   }
   return [...orders.values()]

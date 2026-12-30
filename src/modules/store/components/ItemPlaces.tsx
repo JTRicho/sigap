@@ -12,7 +12,7 @@ import type { Counted, LocationRow, Lot, PlaceRow, PlannedPlace } from '../types
 import { LocationField } from './LocationField'
 import { CountedTotal, UnitSelect } from './UnitSelect'
 import { unitIssue } from './units'
-import { locationLabel, PLACE_GONE, placeKey, placeOf, primaryPlace } from './locations'
+import { locationLabel, PLACE_GONE, placeKey, placeOf } from './locations'
 
 const MAX_PLACES = 10
 
@@ -97,7 +97,7 @@ export function PlaceSelect({ label, places, unit, value, disabled, onChange }: 
 }
 
 /** Ranger un lot, ou le déplacer dans le magasin : son total ne change pas. */
-export function MoveForm({ lot, unit, units, places, primaryCode, onDone }: { lot: Lot; unit: string; units: Counted[]; places: PlaceRow[]; primaryCode: string | null; onDone: () => void }) {
+export function MoveForm({ lot, unit, units, places, homeId, onDone }: { lot: Lot; unit: string; units: Counted[]; places: PlaceRow[]; homeId: string; onDone: () => void }) {
   const locations = useLocations(lot.facility_id)
   const move = useMoveLot()
   const [fromKey, setFromKey] = useState(() => (places.some((p) => p.location_id === null) ? 'none' : places[0] ? placeKey(places[0]) : 'none'))
@@ -108,9 +108,8 @@ export function MoveForm({ lot, unit, units, places, primaryCode, onDone }: { lo
   const [reason, setReason] = useState('')
   const [requestId, setRequestId] = useState(() => crypto.randomUUID())
   const [error, setError] = useState<string | null>(null)
-  // Tant que rien n'est choisi : l'emplacement principal, et toute la quantité.
-  const main = primaryPlace(lot.item_id, [{ item_id: lot.item_id, location_code: primaryCode }], locations.data)
-  const toId = to ?? (main === from?.location_id ? '' : main)
+  // Tant que rien n'est choisi : l'emplacement prévu, et toute la quantité.
+  const toId = to ?? (homeId === from?.location_id ? '' : homeId)
   const amount = quantity ?? String(from?.quantity ?? '')
   const busy = move.isPending
   const message = error ?? move.error?.message

@@ -81,7 +81,7 @@ set local role authenticated;
 
 -- Articles --------------------------------------------------------------------------------
 select pg_temp.login('1022');
-select lives_ok($$select public.save_store_item(null, 'gants de ménage', pg_temp.cat('ENT'), 'paire', 10, 50)$$, 'le magasinier crée une fourniture');
+select lives_ok($$select public.save_store_item(null, 'gants de ménage', pg_temp.cat('ENT'), 'paire', 10, 50, p_facility_id => pg_temp.fac())$$, 'le magasinier crée une fourniture');
 select is((select name::text from public.store_items where id = pg_temp.it('Gants de ménage')), 'Gants de ménage', 'majuscule en tête');
 select throws_ok($$select public.save_store_item(null, 'GANTS de ménage', pg_temp.cat('ENT'), 'paire')$$, '23505', 'Un article porte déjà ce nom.', 'nom unique');
 select throws_ok($$select public.save_store_item(null, 'x', pg_temp.cat('XXX'), 'paire')$$, '22023', null, 'catégorie connue');
@@ -93,8 +93,7 @@ select throws_ok($$select public.save_store_item(pg_temp.it('Gants'), 'Gants', p
 select throws_ok($$select public.save_store_item(pg_temp.it('Papier'), 'Papier A4', pg_temp.cat('BUR'), 'feuille',
                      p_expected_updated_at => (select updated_at from public.store_items where id = pg_temp.it('Papier')))$$,
                  '22023', null, 'l''unité d''un article déjà en stock ne change plus');
-select lives_ok($$select public.set_store_item_levels(pg_temp.it('PARA-500'), 1000, 8000,
-                    (select updated_at from public.store_items where id = pg_temp.it('PARA-500')))$$, 'le seuil d''un produit médical se règle au magasin');
+select lives_ok($$select public.save_store_item_rule(pg_temp.fac(), pg_temp.it('PARA-500'), true, 1000, null, null, 8000, null, null)$$, 'le seuil d''un produit médical se règle au magasin');
 select pg_temp.login('1015');
 select throws_ok($$select public.save_store_item(null, 'y', pg_temp.cat('AUT'), 'pièce')$$, '42501', null, 'le pharmacien ne tient pas les fournitures');
 reset role;
@@ -104,10 +103,10 @@ set local role authenticated;
 
 -- Seuils ----------------------------------------------------------------------------------
 select pg_temp.login('1022');
-select ok((select at_critical and not out_of_stock from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('Toner')), 'toner : seuil critique atteint');
-select ok((select at_critical and out_of_stock from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('Ampoule')), 'ampoules : rupture');
-select ok((select not at_critical from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('Papier')), 'papier : au-dessus du seuil');
-select ok((select not at_critical and not out_of_stock from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('GENTA-80')),
+select ok((select alerts = '{CRITICAL}' from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('Toner')), 'toner : seuil critique atteint');
+select ok((select alerts = '{OUT_OF_STOCK}' from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('Ampoule')), 'ampoules : rupture');
+select ok((select alerts = '{}' from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('Papier')), 'papier : au-dessus du seuil');
+select ok((select alerts = '{}' from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('GENTA-80')),
           'un produit jamais tenu au magasin n''alerte pas');
 select pg_temp.login('1005');
 select throws_ok($$select * from public.store_stock(pg_temp.fac())$$, '42501', null, 'le médecin ne voit pas le stock du magasin');
@@ -180,7 +179,7 @@ select throws_ok($$select pg_temp.serve(pg_temp.v('D1'), 'Papier', 47, 16, '0000
 select is(pg_temp.stock('Papier'), 18::bigint, 'le stock baisse une fois');
 select is((select array_agg(-m.quantity order by l.created_at, l.id) from public.store_movements m join public.store_lots l on l.id = m.lot_id
            where m.handover_id = pg_temp.v('H1')), array[45, 2], 'le plus ancien lot sort le premier');
-select ok((select at_critical from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('Papier')), 'le seuil est atteint après la remise');
+select ok((select alerts = '{CRITICAL}' from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('Papier')), 'le seuil est atteint après la remise');
 select is((select status::text from public.store_requests where id = pg_temp.v('D1')), 'PARTIALLY_SERVED', 'demande servie en partie');
 select is((select status::text from public.store_handovers where id = pg_temp.v('H1')), 'RECEIVED', 'remise au service : reçue');
 select throws_ok($$select public.cancel_store_receipt(pg_temp.v('R1'), 'x')$$, '22023', null, 'une entrée entamée ne s''annule plus');
@@ -236,7 +235,7 @@ select throws_ok($$select public.receive_store_transfer(pg_temp.v('H2'), '[]')$$
 
 -- Lots bloqués, rappelés, pertes ---------------------------------------------------------------
 select pg_temp.login('1022');
-select lives_ok($$select public.set_store_lot_blocked(pg_temp.lot('MAG-B'), true, 'Cartons mouillés')$$, 'lot bloqué');
+select lives_ok($$select public.hold_store_lot(pg_temp.lot('MAG-B'), 'BLOCKED', 'Cartons mouillés')$$, 'lot bloqué');
 select is((select quantity_blocked from public.store_stock(pg_temp.fac()) where item_id = pg_temp.it('SERING-5')), 50::bigint, 'quantité bloquée');
 insert into t select 'H3', pg_temp.serve(pg_temp.v('P1'), 'SERING-5', 50);
 select is((select batch_number::text from public.store_handover_lines(pg_temp.v('H3'))), 'MAG-A', 'un lot bloqué ne sort pas');
@@ -257,7 +256,7 @@ select throws_ok($$select public.record_store_exit(pg_temp.lot('MAG-B'), 'EXPIRY
 select throws_ok($$select public.record_store_exit(pg_temp.lot('MAG-B'), 'DAMAGE', 51, 'x')$$, '22023', null, 'pas plus que le lot');
 select lives_ok($$select public.record_store_exit(pg_temp.lot('MAG-B'), 'DAMAGE', 50, 'Cartons mouillés')$$, 'casse d''un lot bloqué');
 select pg_temp.login('1015');
-select throws_ok($$select public.set_store_lot_blocked(pg_temp.lot('MAG-A'), true, 'x')$$, '42501', null, 'le pharmacien ne gère pas le stock du magasin');
+select throws_ok($$select public.hold_store_lot(pg_temp.lot('MAG-A'), 'BLOCKED', 'x')$$, '42501', null, 'le pharmacien ne gère pas le stock du magasin');
 
 -- Erreurs rattrapées ---------------------------------------------------------------------------
 select pg_temp.login('1005');
@@ -280,7 +279,7 @@ select throws_ok($$select public.link_store_request_item((select id from public.
                      pg_temp.it('SERING-5'), 3)$$, '22023', null, 'pas un produit médical');
 select throws_ok($$select public.link_store_request_item((select id from public.store_request_items where store_request_id = pg_temp.v('D4') and item_id is null),
                      pg_temp.it('Toner'), 3)$$, '22023', null, 'pas un article déjà demandé');
-select public.save_store_item(null, 'Multiprise 5 prises', pg_temp.cat('INF'), 'pièce', 2);
+select public.save_store_item(null, 'Multiprise 5 prises', pg_temp.cat('INF'), 'pièce', 2, p_facility_id => pg_temp.fac());
 insert into t select 'L4', (public.link_store_request_item((select id from public.store_request_items where store_request_id = pg_temp.v('D4') and item_id is null),
                                                            pg_temp.it('Multiprise'), 6)).id;
 select is((select row(description, unit_label, quantity_requested, note)::text from public.store_request_items where id = pg_temp.v('L4')),
@@ -306,13 +305,18 @@ select pg_temp.login('1015');
 insert into t select 'P2', pg_temp.ask(jsonb_build_array(pg_temp.line('GENTA-80', 60)), 'PHARMACY');
 select pg_temp.login('1022');
 insert into t select 'H6', pg_temp.serve(pg_temp.v('P2'), 'GENTA-80', 60);
-select public.set_store_lot_blocked(pg_temp.lot('GEN-X'), true, 'Rappel du fabricant');
+select public.hold_store_lot(pg_temp.lot('GEN-X'), 'BLOCKED', 'Rappel du fabricant');
 select pg_temp.login('1015');
 select ok((select not usable from public.store_handover_lines(pg_temp.v('H6'))), 'le pharmacien voit le lot bloqué');
 select throws_ok($$select public.receive_store_transfer(pg_temp.v('H6'), jsonb_build_array(jsonb_build_object('movement_id', pg_temp.mv(pg_temp.v('H6'), 'GEN-X'), 'accepted', 60)))$$,
                  '22023', null, 'un lot bloqué en route n''entre pas à la pharmacie');
 select pg_temp.login('1022');
-select public.set_store_lot_blocked(pg_temp.lot('GEN-X'), false, null);
+select throws_ok($$select public.release_store_lot((select id from public.store_lot_holds where ended_at is null and lot_id = pg_temp.lot('GEN-X')), 'Vérifié')$$,
+                 '42501', 'Un lot médical est remis en stock par le pharmacien.', 'le magasinier ne débloque pas un lot médical');
+insert into t select 'B1', id from public.store_lot_holds where ended_at is null and lot_id = pg_temp.lot('GEN-X');
+select pg_temp.login('1015');
+select lives_ok($$select public.release_store_lot(pg_temp.v('B1'), 'Vérifié avec le fabricant')$$, 'le pharmacien le remet en stock');
+select pg_temp.login('1022');
 select throws_ok($$select public.correct_store_lot(pg_temp.lot('GEN-X'), 'gen-1', pg_temp.d(320), 'x')$$, '22023',
                  'Ce lot est en route vers la pharmacie : annulez l''envoi, ou attendez son contrôle.', 'un lot en route ne change pas');
 select is((public.cancel_store_handover(pg_temp.v('H6'), 'Reprise')).status::text, 'CANCELLED', 'un envoi pas encore contrôlé se reprend');
@@ -406,7 +410,7 @@ select throws_ok($$select public.link_store_request_item((select id from public.
                  '42501', 'Vous ne pouvez pas servir votre propre demande.', 'ni le demandeur ne rattache');
 select pg_temp.login('1022');
 
-select is((select count(*)::int from public.store_recalled_lots(pg_temp.fac(), pg_temp.it('SERING-5'))), 1, 'lot rappelé signalé');
+select is((select count(*)::int from public.store_lot_states(pg_temp.fac()) where item_id = pg_temp.it('SERING-5') and state = 'RECALLED'), 1, 'lot rappelé signalé');
 select ok((select count(*) > 0 from public.store_suppliers(pg_temp.fac())), 'fournisseurs vus du magasin');
 select is((select count(*)::int from public.pharmacy_suppliers), 0, 'pas leurs coordonnées');
 
@@ -414,7 +418,7 @@ select is((select count(*)::int from public.pharmacy_suppliers), 0, 'pas leurs c
 select pg_temp.login('1022');
 select is(public.dashboard(pg_temp.fac()) ->> 'role', 'MAGASINIER', 'le magasinier a son tableau de bord');
 select is((select (x ->> 'value')::int from jsonb_array_elements(public.dashboard(pg_temp.fac()) -> 'tasks') x where x ->> 'key' = 'store_at_critical'),
-          (select count(*)::int from public.store_stock(pg_temp.fac()) where at_critical), 'articles au seuil critique');
+          (select count(*)::int from public.store_stock(pg_temp.fac()) where 'CRITICAL' = any (alerts)), 'articles au seuil critique');
 select is(public.dashboard(pg_temp.fac()) #>> '{chart,points,0,label}', 'Consultations', 'sorties par service');
 
 -- Verrous ------------------------------------------------------------------------------------

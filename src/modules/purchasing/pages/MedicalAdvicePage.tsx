@@ -38,7 +38,7 @@ function Items({ items }: { items: MedicalAdviceItem[] }) {
               {formatNumber(i.quantity)} × {i.unit_label}
               {i.units_per_unit > 1 && <div className="text-xs text-slate-600">soit {formatNumber(i.quantity * i.units_per_unit)} × {i.stock_unit ?? 'unité'}</div>}
             </td>
-            <td className="py-1.5 pr-3">{stockText(i.store_available, i.critical_level, 'seuil critique', i.stock_unit)}</td>
+            <td className="py-1.5 pr-3">{stockText(i.store_available, i.order_level, 'niveau d’achat', i.stock_unit)}</td>
             <td className="py-1.5">{stockText(i.pharmacy_available, i.pharmacy_minimum, 'minimum', i.stock_unit)}</td>
           </tr>
         ))}
