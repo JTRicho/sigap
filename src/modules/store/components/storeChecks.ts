@@ -14,10 +14,10 @@ export function checkLevels(critical: string, maximum: string): string | null {
   return m > c ? null : 'Le stock maximum doit dépasser le seuil critique.'
 }
 
-export function checkItem(v: Pick<ItemInput, 'name' | 'category' | 'unitLabel' | 'purchaseUnit' | 'withdrawn' | 'statusReason'>, perPack: string): string | null {
+export function checkItem(v: Pick<ItemInput, 'name' | 'categoryId' | 'unitLabel' | 'purchaseUnit' | 'withdrawn' | 'statusReason'>, perPack: string): string | null {
   if (!v.name.trim()) return 'Indiquez le nom de l’article.'
-  if (!v.category) return 'Choisissez la catégorie.'
-  if (!v.unitLabel.trim()) return 'Indiquez l’unité dans laquelle le stock se compte (pièce, ramette, flacon…).'
+  if (!v.categoryId) return 'Choisissez la catégorie.'
+  if (!v.unitLabel.trim()) return 'Choisissez l’unité dans laquelle le stock se compte (pièce, ramette, flacon…).'
   const n = parseWhole(perPack)
   if (v.purchaseUnit.trim() && (n == null || n < 1 || n > 100_000)) return 'Indiquez combien d’unités contient le conditionnement d’achat.'
   if (v.withdrawn && !v.statusReason.trim()) return 'Indiquez pourquoi cet article est retiré.'
@@ -30,7 +30,8 @@ export interface ReceiptLineDraft {
   batchNumber: string
   expiry: string
   quantity: string
-  inPacks: boolean
+  /** Conditionnement compté ; vide : l'unité de l'article. */
+  unit: string
   cost: string
   /** Absent : l'emplacement principal de l'article ; vide : à ranger plus tard. */
   locationId?: string
@@ -40,7 +41,6 @@ export interface ReceiptItem {
   item_id: string
   name: string
   kind: string
-  units_per_purchase_unit: number
 }
 
 export function receiptLineIssue(line: ReceiptLineDraft, items: ReceiptItem[], today: string): string | null {
@@ -115,6 +115,8 @@ export interface RequestLineDraft {
   free: boolean
   description: string
   unitLabel: string
+  /** Unité de distribution comptée ; vide : l'unité de l'article. */
+  unit: string
   quantity: string
   note: string
 }

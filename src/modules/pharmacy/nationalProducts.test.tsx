@@ -13,6 +13,7 @@ vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
   return { ...original, onSessionChange: vi.fn(), loadUserContext: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }
 })
+vi.mock('@/modules/store/services/storeSettingsService', async (importOriginal) => ({ ...(await importOriginal<object>()), listUnits: vi.fn(async () => []), listCategories: vi.fn(async () => []), getItemSheet: vi.fn(() => new Promise(() => undefined)) }))
 vi.mock('./services/pharmacyService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/pharmacyService')>()
   return {

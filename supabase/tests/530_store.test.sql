@@ -6,6 +6,9 @@ set search_path = public, extensions;
 
 select no_plan();
 
+create function pg_temp.cat(p text) returns uuid language sql security definer as $$
+  select id from public.store_categories where code = p and organization_id = '00000000-0000-4000-8000-000000000001'
+$$;
 create function pg_temp.login(p_user text) returns void language sql as $$
   select set_config('request.jwt.claims',
                     json_build_object('sub', '00000000-0000-4000-8000-00000000' || p_user, 'role', 'authenticated')::text, true)
@@ -78,22 +81,22 @@ set local role authenticated;
 
 -- Articles --------------------------------------------------------------------------------
 select pg_temp.login('1022');
-select lives_ok($$select public.save_store_item(null, 'gants de ménage', 'CLEANING', 'paire', 10, 50)$$, 'le magasinier crée une fourniture');
+select lives_ok($$select public.save_store_item(null, 'gants de ménage', pg_temp.cat('ENT'), 'paire', 10, 50)$$, 'le magasinier crée une fourniture');
 select is((select name::text from public.store_items where id = pg_temp.it('Gants de ménage')), 'Gants de ménage', 'majuscule en tête');
-select throws_ok($$select public.save_store_item(null, 'GANTS de ménage', 'CLEANING', 'paire')$$, '23505', 'Un article porte déjà ce nom.', 'nom unique');
-select throws_ok($$select public.save_store_item(null, 'x', 'FOOD', 'paire')$$, '22023', null, 'catégorie connue');
-select throws_ok($$select public.save_store_item(null, 'x', 'OTHER', 'paire', 10, 10)$$, '22023', null, 'maximum au-dessus du seuil');
-select throws_ok($$select public.save_store_item(null, 'x', 'OTHER', 'paire', p_units_per_purchase_unit => 5)$$, '22023', null, 'conditionnement nommé');
-select throws_ok($$select public.save_store_item(pg_temp.it('SERING-5'), 'x', 'OTHER', 'paire')$$, '22023', null, 'un produit médical se modifie à la pharmacie');
-select throws_ok($$select public.save_store_item(pg_temp.it('Gants'), 'Gants', 'CLEANING', 'paire', p_expected_updated_at => now() - interval '1 day')$$,
+select throws_ok($$select public.save_store_item(null, 'GANTS de ménage', pg_temp.cat('ENT'), 'paire')$$, '23505', 'Un article porte déjà ce nom.', 'nom unique');
+select throws_ok($$select public.save_store_item(null, 'x', pg_temp.cat('XXX'), 'paire')$$, '22023', null, 'catégorie connue');
+select throws_ok($$select public.save_store_item(null, 'x', pg_temp.cat('AUT'), 'paire', 10, 10)$$, '22023', null, 'maximum au-dessus du seuil');
+select throws_ok($$select public.save_store_item(null, 'x', pg_temp.cat('AUT'), 'paire', p_units_per_purchase_unit => 5)$$, '22023', null, 'conditionnement nommé');
+select throws_ok($$select public.save_store_item(pg_temp.it('SERING-5'), 'x', pg_temp.cat('AUT'), 'paire')$$, '22023', null, 'un produit médical se modifie à la pharmacie');
+select throws_ok($$select public.save_store_item(pg_temp.it('Gants'), 'Gants', pg_temp.cat('ENT'), 'paire', p_expected_updated_at => now() - interval '1 day')$$,
                  '40001', null, 'fiche modifiée entre-temps');
-select throws_ok($$select public.save_store_item(pg_temp.it('Papier'), 'Papier A4', 'OFFICE', 'feuille',
+select throws_ok($$select public.save_store_item(pg_temp.it('Papier'), 'Papier A4', pg_temp.cat('BUR'), 'feuille',
                      p_expected_updated_at => (select updated_at from public.store_items where id = pg_temp.it('Papier')))$$,
                  '22023', null, 'l''unité d''un article déjà en stock ne change plus');
 select lives_ok($$select public.set_store_item_levels(pg_temp.it('PARA-500'), 1000, 8000,
                     (select updated_at from public.store_items where id = pg_temp.it('PARA-500')))$$, 'le seuil d''un produit médical se règle au magasin');
 select pg_temp.login('1015');
-select throws_ok($$select public.save_store_item(null, 'y', 'OTHER', 'pièce')$$, '42501', null, 'le pharmacien ne tient pas les fournitures');
+select throws_ok($$select public.save_store_item(null, 'y', pg_temp.cat('AUT'), 'pièce')$$, '42501', null, 'le pharmacien ne tient pas les fournitures');
 reset role;
 update public.pharmacy_products set status = 'SUSPENDED', status_reason = 'Essai' where code = 'IBU-400';
 select is((select status::text from public.store_items where id = pg_temp.it('IBU-400')), 'SUSPENDED', 'le magasin suit le statut du produit');
@@ -277,7 +280,7 @@ select throws_ok($$select public.link_store_request_item((select id from public.
                      pg_temp.it('SERING-5'), 3)$$, '22023', null, 'pas un produit médical');
 select throws_ok($$select public.link_store_request_item((select id from public.store_request_items where store_request_id = pg_temp.v('D4') and item_id is null),
                      pg_temp.it('Toner'), 3)$$, '22023', null, 'pas un article déjà demandé');
-select public.save_store_item(null, 'Multiprise 5 prises', 'IT', 'pièce', 2);
+select public.save_store_item(null, 'Multiprise 5 prises', pg_temp.cat('INF'), 'pièce', 2);
 insert into t select 'L4', (public.link_store_request_item((select id from public.store_request_items where store_request_id = pg_temp.v('D4') and item_id is null),
                                                            pg_temp.it('Multiprise'), 6)).id;
 select is((select row(description, unit_label, quantity_requested, note)::text from public.store_request_items where id = pg_temp.v('L4')),

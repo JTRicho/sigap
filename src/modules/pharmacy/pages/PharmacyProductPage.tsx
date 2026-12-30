@@ -12,6 +12,7 @@ import { ProductForm } from '../components/ProductForm'
 import {
   batchStatusChoices, CATEGORY_LABELS, daysUntil, formatQty, formatSigned, formatUnitCost, MOVEMENT_LABELS, PRODUCT_STATUS_LABELS,
 } from '../components/pharmacyDisplay'
+import { ProductClassification } from '@/modules/store/components/ProductClassification'
 import { HISTORY_LIMIT } from '../services/pharmacyService'
 import { useBatchMovements, useNationalProduct, useProductStock } from '../hooks/usePharmacy'
 import type { BatchRow, BatchStatus, MovementType } from '../types'
@@ -138,6 +139,8 @@ export function PharmacyProductPage() {
             {canEditProduct && <Button variant="outline" icon="edit" onClick={() => setEditingProduct(true)}>Modifier la fiche</Button>}
             </>
             )}
+
+            {!editingProduct && <ProductClassification key={product.updated_at} productId={product.id} />}
 
             <section aria-labelledby="lots">
               <div className="mb-1 flex flex-wrap items-center gap-3">

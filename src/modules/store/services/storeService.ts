@@ -1,7 +1,7 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
-  AvailabilityRow, Destination, ExitType, Handover, ItemDetail, ItemInput, LevelsInput, PharmacyNeed, Receipt, ReceiptDetail, ReceiptInput, ReceivedHandover, ReceiveDeliveryInput, NotedDelivery, Receiver,
+  AvailabilityRow, Counted, Destination, ExitType, Handover, ItemDetail, ItemInput, LevelsInput, PharmacyNeed, Receipt, ReceiptDetail, ReceiptInput, ReceivedHandover, ReceiveDeliveryInput, NotedDelivery, Receiver,
   RequestDetail, ServeInput, StockRow, StoreDelivery, StoreHandoverRow, StoreItemRow, StoreLotRow, StoreMovementRow, StoreReceiptRow, StoreRequest,
   StoreRequestRow, StoreSupplier, SubmitInput, TransferLineInput,
 } from '../types'
@@ -21,6 +21,11 @@ function opt(value: string): string | undefined {
   return value.trim() || undefined
 }
 
+/** Unité comptée, avec le contenu affiché : la base refuse s'il a changé entre-temps. */
+function countedIn(counted: Counted | null) {
+  return counted ? { unit: counted.unit, units_per_unit: counted.units } : {}
+}
+
 function checkId(id: string, message: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ServiceError(message, 'P0002')
 }
@@ -31,7 +36,7 @@ type Name = { display_name: string } | null
 export async function getStock(facilityId: string): Promise<StockRow[]> {
   const { data, error } = await getSupabase().rpc('store_stock', { p_facility_id: facilityId })
   if (error) throw toServiceError(error)
-  return data
+  return data as unknown as StockRow[]
 }
 
 const ITEM_NOT_FOUND = 'Cet article est introuvable, ou vous n’y avez pas accès.'
@@ -77,7 +82,7 @@ export async function saveItem(input: ItemInput): Promise<StoreItemRow> {
   const { data, error } = await getSupabase().rpc('save_store_item', {
     p_id: input.id as string,
     p_name: input.name,
-    p_category: input.category,
+    p_category_id: input.categoryId,
     p_unit_label: input.unitLabel,
     p_critical_level: input.criticalLevel,
     p_maximum_level: input.maximumLevel ?? undefined,
@@ -172,8 +177,8 @@ export async function recordReceipt(input: ReceiptInput): Promise<StoreReceiptRo
     p_request_id: input.requestId,
     p_lines: input.lines.map((l) => ({
       item_id: l.itemId, batch_number: l.batchNumber, expiry_date: l.expiryDate, location_id: l.locationId,
-      [l.inPacks ? 'packs' : 'quantity']: l.quantity,
-      ...(l.cost == null ? {} : { [l.inPacks ? 'pack_cost' : 'unit_cost']: l.cost }),
+      quantity: l.quantity, ...countedIn(l.counted),
+      ...(l.cost == null ? {} : { [l.counted ? 'pack_cost' : 'unit_cost']: l.cost }),
     })),
   })
   if (error) throw toServiceError(error)
@@ -325,7 +330,7 @@ export async function submitRequest(input: SubmitInput): Promise<StoreRequestRow
     p_request_id: input.requestId,
     p_lines: input.lines.map((l) => ({
       ...(l.itemId ? { item_id: l.itemId } : { description: l.description.trim(), unit_label: opt(l.unitLabel) ?? null }),
-      quantity: l.quantity, note: opt(l.note) ?? null,
+      quantity: l.quantity, ...countedIn(l.counted), note: opt(l.note) ?? null,
     })),
   })
   if (error) throw toServiceError(error)

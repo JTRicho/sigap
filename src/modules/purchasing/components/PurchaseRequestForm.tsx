@@ -9,6 +9,7 @@ import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { TextAreaField } from '@/modules/laboratory/components/TextAreaField'
 import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
+import { categoryOptions, inCategory } from '@/modules/store/components/storeDisplay'
 import { useStock } from '@/modules/store/hooks/useStore'
 import type { StockRow } from '@/modules/store/types'
 import {
@@ -57,6 +58,7 @@ function ArticleLine({ rank, kind, line, products, storeItems, onChange }: {
   const q = fold(search.trim())
   const options = products.filter((p) => p.id === line.productId || !q || fold(`${p.name} ${p.code}`).includes(q))
   const item = storeItems.find((i) => i.item_id === line.storeItemId)
+  const [category, setCategory] = useState('')
   const unit = unitOf(kind, line, product, item)
   const qty = parseWhole(line.quantity)
   return (
@@ -78,11 +80,14 @@ function ArticleLine({ rank, kind, line, products, storeItems, onChange }: {
           </>
         ) : (
           <>
+            {storeItems.length > 0 && (
+              <SelectField label="Catégorie" className="sm:col-span-4" value={category} placeholder="Toutes" options={categoryOptions(storeItems)} onChange={(e) => setCategory(e.target.value)} />
+            )}
             {(storeItems.length > 0 || line.storeItemId) && (
-              <SelectField label="Article tenu au magasin" className="sm:col-span-12 max-w-xl" value={line.storeItemId} placeholder="— un autre article, écrit ci-dessous —"
+              <SelectField label="Article tenu au magasin" className="sm:col-span-8" value={line.storeItemId} placeholder="— un autre article, écrit ci-dessous —"
                 options={[
                   ...(line.storeItemId && !item ? [{ value: line.storeItemId, label: `${line.description} (plus tenu au magasin)` }] : []),
-                  ...storeItems.map((i) => ({ value: i.item_id, label: i.name })),
+                  ...storeItems.filter((i) => i.item_id === line.storeItemId || inCategory(i, category)).map((i) => ({ value: i.item_id, label: i.name })),
                 ]}
                 onChange={(e) => onChange({ storeItemId: e.target.value, ...(line.storeItemId ? { quantity: '' } : {}) })} />
             )}

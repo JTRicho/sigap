@@ -10,9 +10,10 @@ import { ItemForm, LevelsForm } from '../components/ItemForms'
 import { ItemPlan } from '../components/ItemPlaces'
 import { LotActions } from '../components/LotActions'
 import { Info, StorePage } from '../components/Parts'
-import { CATEGORIES, MOVEMENT_LABELS, withinCancelDays } from '../components/storeDisplay'
+import { categoryPath, MOVEMENT_LABELS, withinCancelDays } from '../components/storeDisplay'
 import { useCancelExit, useItem } from '../hooks/useStore'
-import { useItemPlaces, useItemPlan, useLocations } from '../hooks/useStoreSettings'
+import { countable, unitText } from '../components/units'
+import { useCategories, useItemPlaces, useItemPlan, useItemSheet, useLocations } from '../hooks/useStoreSettings'
 import type { Movement } from '../types'
 
 const TH = 'py-2 pr-3 font-medium'
@@ -64,6 +65,9 @@ export function StoreItemPage() {
   const detail = useItem(itemId, facilityId)
   const places = useItemPlaces(facilityId, [itemId])
   const plan = useItemPlan(facilityId, itemId)
+  const sheet = useItemSheet({ itemId })
+  const categories = useCategories()
+  const canSet = useCan('store.manage_settings')
   const locations = useLocations(facilityId)
   const primaryId = plan.data?.find((p) => p.is_primary)?.location_id
   const primaryCode = locations.data?.find((l) => l.id === primaryId && l.is_active)?.full_code ?? null
@@ -83,10 +87,18 @@ export function StoreItemPage() {
               : <ItemForm item={item} onDone={() => setEditing(false)} onCancel={() => setEditing(false)} />) : (
               <>
                 <dl className="grid max-w-5xl gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
-                  <Info label="Type d’article">{medical ? 'Produit médical (fiche tenue par la pharmacie)' : `Fourniture, ${CATEGORIES[item.category ?? '']?.toLowerCase() ?? ''}`}</Info>
+                  <Info label="Type d’article">{medical ? 'Produit médical (fiche tenue par la pharmacie)' : 'Fourniture'}</Info>
+                  <Info label="Catégorie">{categories.isError ? 'indisponible' : categories.data ? categoryPath(categories.data, item.category_id) : '…'}</Info>
                   <Info label="Seuil critique">{item.critical_level > 0 ? formatQty(item.critical_level, item.unit_label) : 'pas surveillé'}</Info>
                   <Info label="Stock maximum">{item.maximum_level ? formatQty(item.maximum_level, item.unit_label) : '—'}</Info>
-                  {item.purchase_unit && <Info label="Emballage d’achat">{item.purchase_unit} ({formatQty(item.units_per_purchase_unit, item.unit_label)})</Info>}
+                  <Info label="Compté en">{item.unit_label}</Info>
+                  <Info label="Acheté par">{item.purchase_unit ?? item.unit_label}</Info>
+                  <Info label="Distribué par">{item.issue_unit ?? item.unit_label}</Info>
+                  {item.consumption_unit && <Info label="Consommé par">{item.consumption_unit}</Info>}
+                  <Info label="Équivalences">
+                    {sheet.isError ? 'indisponibles' : !sheet.data ? '…' : sheet.data.units.length === 0 ? 'aucune' : sheet.data.units.map((u) => <div key={u.unit}>{unitText(u, item.unit_label)}</div>)}
+                    {canSet && <Link className="text-(--mod) underline" to={`/magasin/parametres/unites/${item.id}`}>{medical ? 'Voir les unités' : 'Régler les unités'}</Link>}
+                  </Info>
                   {item.notes && <Info label="Remarques">{item.notes}</Info>}
                 </dl>
                 {item.status !== 'ACTIVE' && <p className="text-sm"><Badge tone="slate">Ne sort plus</Badge> {item.status_reason}</p>}
@@ -119,7 +131,7 @@ export function StoreItemPage() {
                           {l.correction_reason && <div className="text-xs text-slate-700">Lot corrigé : {l.correction_reason}</div>}
                           {l.block_reason && <div className="text-xs text-slate-700">Bloqué : {l.block_reason}</div>}
                         </div>
-                        {canManage && <LotActions lot={l} unit={item.unit_label} places={here} primaryCode={primaryCode} />}
+                        {canManage && <LotActions lot={l} unit={item.unit_label} units={countable(sheet.data?.units)} places={here} primaryCode={primaryCode} />}
                       </li>
                     )
                   })}

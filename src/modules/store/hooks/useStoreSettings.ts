@@ -41,6 +41,15 @@ export function useDestinations(facilityId: string) {
 export function usePeople() {
   return useQuery({ queryKey: [root, 'people'], queryFn: service.listPeople })
 }
+export function useUnits(enabled = true) {
+  return useQuery({ queryKey: [root, 'units'], queryFn: service.listUnits, enabled })
+}
+export function useCategories() {
+  return useQuery({ queryKey: [root, 'categories'], queryFn: service.listCategories })
+}
+export function useItemSheet(by: { itemId: string } | { productId: string }) {
+  return useQuery({ queryKey: [root, 'item-sheet', by], queryFn: () => service.getItemSheet(by) })
+}
 export function useHistory(filter: HistoryFilter) {
   return useInfiniteQuery({
     queryKey: [root, 'history', filter],
@@ -79,4 +88,22 @@ export function useSaveDestination() {
 }
 export function useSetDestinationActive() {
   return useMutation({ mutationFn: service.setDestinationActive, onSettled: useInvalidate() })
+}
+export function useSaveUnit() {
+  return useMutation({ mutationFn: service.saveUnit, onSettled: useInvalidate() })
+}
+export function useSetUnitActive() {
+  return useMutation({ mutationFn: service.setUnitActive, onSettled: useInvalidate() })
+}
+export function useSaveItemUnits() {
+  return useMutation({ mutationFn: service.saveItemUnits, onSettled: useInvalidate() })
+}
+export function useSaveCategory() {
+  return useMutation({ mutationFn: service.saveCategory, onSettled: useInvalidate() })
+}
+export function useSetCategoryActive() {
+  return useMutation({ mutationFn: service.setCategoryActive, onSettled: useInvalidate() })
+}
+export function useSetItemCategory() {
+  return useMutation({ mutationFn: service.setItemCategory, onSettled: useInvalidate() })
 }

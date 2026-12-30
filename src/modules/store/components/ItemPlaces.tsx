@@ -8,8 +8,10 @@ import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
 import { useItemPlan, useLocations, useMoveLot, useSavePlan } from '../hooks/useStoreSettings'
-import type { LocationRow, Lot, PlaceRow, PlannedPlace } from '../types'
+import type { Counted, LocationRow, Lot, PlaceRow, PlannedPlace } from '../types'
 import { LocationField } from './LocationField'
+import { UnitSelect } from './UnitSelect'
+import { countedOf } from './units'
 import { locationLabel, PLACE_GONE, placeKey, placeOf, primaryPlace } from './locations'
 
 const MAX_PLACES = 10
@@ -95,13 +97,15 @@ export function PlaceSelect({ label, places, unit, value, disabled, onChange }: 
 }
 
 /** Ranger un lot, ou le déplacer dans le magasin : son total ne change pas. */
-export function MoveForm({ lot, unit, places, primaryCode, onDone }: { lot: Lot; unit: string; places: PlaceRow[]; primaryCode: string | null; onDone: () => void }) {
+export function MoveForm({ lot, unit, units, places, primaryCode, onDone }: { lot: Lot; unit: string; units: Counted[]; places: PlaceRow[]; primaryCode: string | null; onDone: () => void }) {
   const locations = useLocations(lot.facility_id)
   const move = useMoveLot()
   const [fromKey, setFromKey] = useState(() => (places.some((p) => p.location_id === null) ? 'none' : places[0] ? placeKey(places[0]) : 'none'))
   const from = placeOf(places, fromKey)
   const [to, setTo] = useState<string | null>(null)
   const [quantity, setQuantity] = useState<string | null>(null)
+  const [countedIn, setCountedIn] = useState('')
+  const counted = countedOf(units, countedIn)
   const [reason, setReason] = useState('')
   const [requestId, setRequestId] = useState(() => crypto.randomUUID())
   const [error, setError] = useState<string | null>(null)
@@ -116,8 +120,8 @@ export function MoveForm({ lot, unit, places, primaryCode, onDone }: { lot: Lot;
       e.preventDefault()
       if (busy) return
       if (!from) return setError(PLACE_GONE)
-      const n = parseWhole(amount)
-      const problem = !toId ? 'Choisissez où ranger ce lot.' : !n || n > from.quantity ? `Quantité : de 1 à ${from.quantity}.` : null
+      const n = (parseWhole(amount) ?? 0) * (counted?.units ?? 1)
+      const problem = !toId ? 'Choisissez où ranger ce lot.' : !n || n > from.quantity ? `Quantité : de 1 à ${formatQty(from.quantity, unit)}.` : null
       setError(problem)
       if (!problem && n) {
         move.mutate({ lotId: lot.id, fromId: from.location_id, toId, quantity: n, reason, requestId },
@@ -125,8 +129,9 @@ export function MoveForm({ lot, unit, places, primaryCode, onDone }: { lot: Lot;
       }
     }}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <PlaceSelect label="D’où" places={places} unit={unit} value={fromKey} disabled={busy} onChange={(key) => { setFromKey(key); setQuantity(null) }} />
-        <TextField label={`Quantité (${unit})`} inputMode="numeric" value={amount} disabled={busy} onChange={(e) => setQuantity(numberInput(e.target.value))} />
+        <PlaceSelect label="D’où" places={places} unit={unit} value={fromKey} disabled={busy} onChange={(key) => { setFromKey(key); setQuantity(null); setCountedIn('') }} />
+        <UnitSelect units={units} stockUnit={unit} value={counted?.unit ?? ''} disabled={busy} onChange={(u) => { setCountedIn(u); setQuantity(u ? '' : null) }} />
+        <TextField label={`Quantité (${counted?.unit ?? unit})`} inputMode="numeric" value={amount} disabled={busy} onChange={(e) => setQuantity(numberInput(e.target.value))} />
         <LocationField label="Vers" className="sm:col-span-2" locations={locations.data} value={toId} exclude={from?.location_id ? [from.location_id] : []} disabled={busy} placeholder="— choisir —" onChange={setTo} />
         <TextField label="Remarque (facult.)" className="sm:col-span-2" value={reason} maxLength={300} disabled={busy} onChange={(e) => setReason(e.target.value)} />
       </div>

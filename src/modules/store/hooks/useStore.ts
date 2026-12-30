@@ -20,8 +20,8 @@ const keys = {
   receivers: (facilityId: string) => ['store', 'receivers', facilityId] as const,
 }
 
-export function useStock(facilityId: string) {
-  return useQuery({ queryKey: keys.stock(facilityId), queryFn: () => service.getStock(facilityId), enabled: facilityId !== '' })
+export function useStock(facilityId: string, enabled = true) {
+  return useQuery({ queryKey: keys.stock(facilityId), queryFn: () => service.getStock(facilityId), enabled: enabled && facilityId !== '' })
 }
 
 export function useItem(id: string, facilityId: string) {

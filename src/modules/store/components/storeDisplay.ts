@@ -1,20 +1,26 @@
-import { CATEGORY_LABELS as MEDICAL_CATEGORIES, formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
-import type { StockRow } from '../types'
+import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
+import { equivalenceText } from './units'
+import type { CategoryRow, StockRow } from '../types'
 
-/** Catégories d'une fourniture (celles des produits médicaux viennent de la pharmacie). */
-export const CATEGORIES: Record<string, string> = {
-  CLEANING: 'Entretien',
-  OFFICE: 'Bureau',
-  IT: 'Informatique',
-  LINEN: 'Linge',
-  MAINTENANCE: 'Petites réparations',
-  OTHER: 'Autre',
+/** « Fournitures de bureau › Papeterie ». */
+export function categoryLabel(r: { category: string; subcategory: string | null }): string {
+  return r.subcategory ? `${r.category} › ${r.subcategory}` : r.category
 }
 
-export function categoryLabel(kind: string, category: string | null): string {
-  if (!category) return '—'
-  return (kind === 'MEDICAL' ? MEDICAL_CATEGORIES : CATEGORIES)[category] ?? category
+/** Même texte, à partir de la liste des catégories. */
+export function categoryPath(categories: CategoryRow[], id: string | null | undefined): string {
+  const c = categories.find((x) => x.id === id)
+  if (!c) return '—'
+  const parent = categories.find((x) => x.id === c.parent_id)
+  return categoryLabel(parent ? { category: parent.name, subcategory: c.name } : { category: c.name, subcategory: null })
 }
+
+/** Ce que filtrent les listes : une catégorie prend aussi ses sous-catégories. */
+export function categoryOptions(rows: { category: string; subcategory: string | null }[]): { value: string; label: string }[] {
+  const labels = new Set(rows.flatMap((r) => [r.category, categoryLabel(r)]))
+  return [...labels].sort((a, b) => a.localeCompare(b, 'fr')).map((value) => ({ value, label: value }))
+}
+export const inCategory = (r: { category: string; subcategory: string | null }, wanted: string) => !wanted || r.category === wanted || categoryLabel(r) === wanted
 
 export const REQUEST_STATUS_LABELS: Record<string, string> = {
   SUBMITTED: 'À servir',
@@ -71,6 +77,10 @@ export function restockText(r: StockRow): string {
 }
 
 // ---------------------------------------------------------------- paramètres
+/** Anciens codes des catégories, encore lisibles dans l'historique. */
+const OLD_CATEGORIES: Record<string, string> = {
+  CLEANING: 'Entretien', OFFICE: 'Bureau', IT: 'Informatique', LINEN: 'Linge', MAINTENANCE: 'Petites réparations', OTHER: 'Autre',
+}
 export const SERVICE_TYPES: Record<string, string> = {
   MEDICAL: 'Soins',
   SURGICAL: 'Chirurgie',
@@ -89,6 +99,8 @@ export const HISTORY_SECTIONS: Record<string, string> = {
   CODE_RULES: 'Règles des codes',
   ITEM_LOCATIONS: 'Emplacements des articles',
   DESTINATIONS: 'Destinations',
+  UNITS: 'Unités et conditionnements',
+  CATEGORIES: 'Catégories',
   ITEMS: 'Fiches et seuils des articles',
 }
 
@@ -106,7 +118,12 @@ export const HISTORY_FIELDS: Record<string, string> = {
   manager_id: 'Responsable',
   store_destination: 'Ouverte aux demandes',
   category: 'Catégorie',
-  unit_label: 'Unité',
+  category_id: 'Catégorie',
+  parent_id: 'Dans la catégorie',
+  equivalence: 'Équivalence',
+  issue_unit: 'Unité de distribution',
+  consumption_unit: 'Unité de consommation',
+  unit_label: 'Unité de stock',
   purchase_unit: 'Emballage d’achat',
   units_per_purchase_unit: 'Unités par emballage',
   critical_level: 'Seuil critique',
@@ -123,7 +140,8 @@ export function historyValue(field: string, value: string | number | boolean | n
   if (value === null || value === '') return 'aucun'
   if (typeof value === 'boolean') return value ? 'oui' : 'non'
   if (field === 'service_type') return SERVICE_TYPES[value] ?? String(value)
-  if (field === 'category') return CATEGORIES[value] ?? String(value)
+  if (field === 'category') return OLD_CATEGORIES[value] ?? String(value)
+  if (field === 'equivalence') return equivalenceText(String(value))
   if (field === 'status') return ITEM_STATUS[value] ?? String(value)
   return String(value)
 }

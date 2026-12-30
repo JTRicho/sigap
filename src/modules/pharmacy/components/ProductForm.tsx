@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
+import { useUnits } from '@/modules/store/hooks/useStoreSettings'
 import { useSaveProduct } from '../hooks/usePharmacy'
 import type { ProductCategory, ProductInput, ProductRow, ProductStatus } from '../types'
 import { CATEGORY_LABELS, PRODUCT_STATUS_LABELS } from './pharmacyDisplay'
@@ -57,6 +58,8 @@ export function ProductForm({ product, draft, locked, onCancel, onSaved }: {
   onSaved: (product: ProductRow) => void
 }) {
   const save = useSaveProduct()
+  // Suggestions : la liste d'unités commune avec le magasin. Une unité nouvelle s'y ajoute à l'enregistrement.
+  const units = useUnits()
   const [v, setV] = useState<ProductInput>(() => initial(product, draft))
   const [minText, setMinText] = useState(String(v.minimumStock))
   const [maxText, setMaxText] = useState(v.maximumStock == null ? '' : String(v.maximumStock))
@@ -98,9 +101,9 @@ export function ProductForm({ product, draft, locked, onCancel, onSaved }: {
           onChange={(e) => set('form', e.target.value)} />
         <TextField label="Dosage" value={v.strength} maxLength={50} disabled={busy || locked} placeholder="ex. 500 mg"
           onChange={(e) => set('strength', e.target.value)} />
-        <TextField label="Unité de délivrance" value={v.dispensingUnit} maxLength={30} disabled={busy || locked}
+        <TextField label="Unité de délivrance" list="unites-connues" value={v.dispensingUnit} maxLength={30} disabled={busy || locked}
           placeholder="ex. comprimé, ampoule, flacon" onChange={(e) => set('dispensingUnit', e.target.value)} />
-        <TextField label="Conditionnement d’achat" value={v.purchaseUnit} maxLength={30} disabled={busy}
+        <TextField label="Conditionnement d’achat" list="unites-connues" value={v.purchaseUnit} maxLength={30} disabled={busy}
           placeholder="ex. boîte de 100" onChange={(e) => set('purchaseUnit', e.target.value)} />
         <TextField label="Unités par conditionnement" inputMode="numeric" value={packText} disabled={busy}
           onChange={(e) => setPackText(e.target.value.replace(/[^0-9]/g, ''))} />
@@ -116,6 +119,7 @@ export function ProductForm({ product, draft, locked, onCancel, onSaved }: {
           Délivré seulement sur prescription
         </label>
       </div>
+      <datalist id="unites-connues">{(units.data ?? []).filter((u) => u.is_active).map((u) => <option key={u.id} value={u.name} />)}</datalist>
       {locked && (
         <p className="text-xs text-slate-600">
           Ce produit a déjà du stock : sa catégorie, sa forme, son dosage et son unité ne changent plus. Pour un autre conditionnement, créez un autre produit.

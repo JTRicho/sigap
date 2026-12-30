@@ -11,6 +11,7 @@ import { addDays } from '@/modules/purchasing/components/purchasingChecks'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { DeliveryNoted, Info, StorePage } from '../components/Parts'
 import { PERIODS, withinCancelDays } from '../components/storeDisplay'
+import { countedText } from '../components/units'
 import { useCancelReceipt, useReceipt, useReceipts } from '../hooks/useStore'
 import type { Receipt } from '../types'
 
@@ -104,7 +105,7 @@ export function StoreReceiptPage() {
                     <td className={TD}>{l.batch_number ?? '—'}</td>
                     <td className={TD}>{l.expiry_date ? formatDate(l.expiry_date) : '—'}</td>
                     <td className={TD}>{l.entry_code ? <span className="font-mono text-xs">{l.entry_code}</span> : 'entré sans emplacement'}</td>
-                    <td className={`${TD} text-right`}>{receipt.cancelled_at ? '—' : formatQty(l.quantity_received, l.unit_label)}</td>
+                    <td className={`${TD} text-right`}>{receipt.cancelled_at ? '—' : countedText(l.quantity_received, l.unit_label, l.counted_unit, l.counted_factor)}</td>
                     <td className={`${TD} text-right`}>{l.unit_cost == null ? '—' : formatUnitCost(l.unit_cost)}</td>
                     <td className={`${TD} text-right`}>{formatQty(l.quantity_available, l.unit_label)}</td>
                   </tr>
