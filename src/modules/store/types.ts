@@ -12,11 +12,11 @@ export type StoreHandoverRow = Tables['store_handovers']['Row']
 export type StoreMovementRow = Tables['store_movements']['Row']
 export type StoreSupplier = Omit<Functions['store_suppliers']['Returns'][number], 'authorization_expires_on'> & { authorization_expires_on: string | null }
 
-export type StockRow = Functions['store_stock']['Returns'][number]
+export type StockRow = Omit<Functions['store_stock']['Returns'][number], 'location_code' | 'stock_places'> & { location_code: string | null; stock_places: string | null }
 export type AvailabilityRow = Functions['store_availability']['Returns'][number]
 export type Receiver = Functions['store_receivers']['Returns'][number]
 export type PharmacyNeed = Functions['pharmacy_store_needs']['Returns'][number]
-export type HandoverLine = Functions['store_handover_lines']['Returns'][number]
+export type HandoverLine = Omit<Functions['store_handover_lines']['Returns'][number], 'location_code'> & { location_code?: string | null }
 
 /** Pour qui sort l'article : un service (fournitures) ou la pharmacie (produits médicaux). */
 export type Destination = 'SERVICE' | 'PHARMACY'
@@ -58,6 +58,8 @@ export interface Receipt extends StoreReceiptRow {
 }
 
 export interface ReceiptLine extends StoreLotRow {
+  /** Emplacement choisi à l'entrée. */
+  entry_code: string | null
   item_name: string
   unit_label: string
 }
@@ -77,6 +79,10 @@ export interface Lot extends StoreLotRow {
 export interface Movement extends StoreMovementRow {
   performed_by_name: string | null
   batch_number: string | null
+  /** Emplacement où l'article est entré ou d'où il est sorti. */
+  location_code: string | null
+  /** D'où vient un article déplacé ; vide : il était à ranger. */
+  from_code: string | null
   /** Annulé par un autre mouvement. */
   corrected: boolean
 }
@@ -96,7 +102,6 @@ export interface ItemInput {
   unitsPerPurchaseUnit: number
   criticalLevel: number
   maximumLevel: number | null
-  storageLocation: string
   notes: string
   withdrawn: boolean
   statusReason: string
@@ -107,7 +112,6 @@ export interface LevelsInput {
   id: string
   criticalLevel: number
   maximumLevel: number | null
-  storageLocation: string
   expectedUpdatedAt: string
 }
 
@@ -118,6 +122,8 @@ export interface ReceiptLineInput {
   quantity: number
   inPacks: boolean
   cost: number | null
+  /** Où l'article est rangé ; null : à ranger plus tard. */
+  locationId: string | null
 }
 
 export interface ReceiptInput {
@@ -167,7 +173,7 @@ export interface ReceiveDeliveryInput {
   notes: string
   submissionId: string
   lines: {
-    orderItemId: string; quantity: number; inPacks: boolean; batchNumber: string | null; expiryDate: string | null; rejected: number; rejectReason: string
+    orderItemId: string; quantity: number; inPacks: boolean; batchNumber: string | null; expiryDate: string | null; rejected: number; rejectReason: string; locationId: string | null
   }[]
 }
 
@@ -194,4 +200,88 @@ export interface TransferLineInput {
   outcome: Outcome | null
   reason: string
   quarantine: boolean
+}
+
+// ---------------------------------------------------------------- paramètres
+export type LocationRow = Tables['store_locations']['Row']
+export type CodeRule = Functions['store_code_rules_in_use']['Returns'][number]
+type PlaceNulls = 'location_id' | 'location_code' | 'location_name' | 'batch_number' | 'expiry_date'
+type Nullable<T, K extends PropertyKey> = Omit<T, Extract<K, keyof T>> & { [P in Extract<K, keyof T>]: T[P] | null }
+/** Part d'un lot à un endroit, dans l'ordre où elle sortira ; sans emplacement : à ranger. */
+export type PlaceRow = Nullable<Functions['store_item_places']['Returns'][number], PlaceNulls>
+export type ContentRow = Nullable<Functions['store_location_contents']['Returns'][number], PlaceNulls>
+export type LocationCount = Nullable<Functions['store_location_counts']['Returns'][number], PlaceNulls>
+
+export interface PlannedPlace {
+  item_id: string
+  item_name: string
+  location_id: string
+  is_primary: boolean
+}
+
+export interface LocationInput {
+  facilityId: string
+  id: string | null
+  parentId: string | null
+  level: number
+  code: string
+  name: string
+  description: string
+  expectedUpdatedAt: string | null
+}
+
+export interface DestinationRow {
+  id: string
+  code: string
+  name: string
+  service_type: string
+  description: string | null
+  manager_id: string | null
+  manager_name: string | null
+  store_destination: boolean
+  store_managed: boolean
+  updated_at: string
+}
+
+export interface DestinationInput {
+  facilityId: string
+  id: string | null
+  code: string
+  name: string
+  serviceType: string
+  description: string
+  managerId: string
+  expectedUpdatedAt: string | null
+}
+
+export type HistorySection = 'LOCATIONS' | 'CODE_RULES' | 'ITEM_LOCATIONS' | 'DESTINATIONS' | 'ITEMS'
+export interface HistoryChange {
+  field: string
+  before: string | number | boolean | null
+  after: string | number | boolean | null
+}
+export interface HistoryRow {
+  id: number
+  occurred_at: string
+  author: string
+  section: HistorySection
+  action: string
+  label: string | null
+  changes: HistoryChange[]
+  reason: string | null
+}
+export interface HistoryFilter {
+  facilityId: string
+  section: string
+  search: string
+  from: string
+  to: string
+}
+
+/** Activer ou désactiver un emplacement ou une destination. */
+export interface ActiveInput {
+  id: string
+  active: boolean
+  reason: string
+  expectedUpdatedAt: string
 }

@@ -36,7 +36,7 @@ import { ModuleScreen } from './ModuleScreen'
 import { NotFoundPage } from './NotFoundPage'
 
 /** Modules qui ont déjà leurs propres routes. */
-const BUILT_MODULES = new Set(['patients', 'queue', 'vitals', 'cash', 'finance', 'consultation', 'careSheet', 'documents', 'waivers', 'surgery', 'maternity', 'exams', 'lab', 'imaging', 'requests', 'pharmacy', 'store', 'purchasing', 'accounting', 'treasury', 'assets', 'hr', 'hospitalization', 'emergency', 'admin'])
+const BUILT_MODULES = new Set(['patients', 'queue', 'vitals', 'cash', 'finance', 'consultation', 'careSheet', 'documents', 'waivers', 'surgery', 'maternity', 'exams', 'lab', 'imaging', 'requests', 'pharmacy', 'store', 'storeSettings', 'purchasing', 'accounting', 'treasury', 'assets', 'hr', 'hospitalization', 'emergency', 'admin'])
 
 /** Table des routes. Chaque module remplacera son écran provisoire par ses propres routes. */
 export const routes: RouteObject[] = [

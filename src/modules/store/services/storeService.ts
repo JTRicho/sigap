@@ -45,23 +45,30 @@ export async function getItem(id: string, facilityId: string): Promise<ItemDetai
       .eq('item_id', id).eq('facility_id', facilityId).gt('quantity_available', 0)
       .order('expiry_date', { nullsFirst: false }).order('created_at').limit(LIST_LIMIT),
     db.from('store_movements')
-      .select('*, performer:profiles!store_movements_performed_by_fkey(display_name), lot:store_lots!store_movements_lot(batch_number)')
-      .eq('item_id', id).eq('facility_id', facilityId).order('performed_at', { ascending: false }).limit(MOVEMENTS_LIMIT),
+      .select('*, performer:profiles!store_movements_performed_by_fkey(display_name), lot:store_lots!store_movements_lot(batch_number), location:store_locations!store_movements_location(full_code)')
+      // Un déplacement est écrit en deux mouvements : une seule ligne suffit.
+      .eq('item_id', id).eq('facility_id', facilityId).neq('movement_type', 'MOVE_OUT').order('performed_at', { ascending: false }).limit(MOVEMENTS_LIMIT),
     db.rpc('store_recalled_lots', { p_facility_id: facilityId, p_item_id: id }),
   ])
   const failed = item.error ?? lots.error ?? movements.error ?? recalled.error
   if (failed) throw toServiceError(failed)
   if (!item.data) throw new ServiceError(ITEM_NOT_FOUND, 'P0002')
   type LotJoin = StoreLotRow & { receipt: { receipt_number: string; received_on: string } | null }
-  type MovementJoin = StoreMovementRow & { performer: Name; lot: { batch_number: string | null } | null }
+  type MovementJoin = StoreMovementRow & { performer: Name; lot: { batch_number: string | null } | null; location: { full_code: string } | null }
+  // D'où viennent les articles déplacés.
+  const sourceIds = movements.data?.flatMap((m) => m.moved_from_id ?? []) ?? []
+  const sources = sourceIds.length === 0 ? null
+    : await db.from('store_movements').select('id, location:store_locations!store_movements_location(full_code)').in('id', sourceIds)
+  if (sources?.error) throw toServiceError(sources.error)
+  const fromCode = new Map((sources?.data as unknown as { id: string; location: { full_code: string } | null }[] | undefined)?.map((s) => [s.id, s.location?.full_code ?? null]))
   const corrected = new Set(movements.data?.map((m) => m.corrected_movement_id))
   return {
     item: item.data,
     lots: (lots.data as unknown as LotJoin[]).map(({ receipt, ...l }) => ({
       ...l, receipt_number: receipt?.receipt_number ?? null, received_on: receipt?.received_on ?? null, recalled: recalled.data?.includes(l.id) ?? false,
     })),
-    movements: (movements.data as unknown as MovementJoin[]).map(({ performer, lot, ...m }) => ({
-      ...m, performed_by_name: performer?.display_name ?? null, batch_number: lot?.batch_number ?? null, corrected: corrected.has(m.id),
+    movements: (movements.data as unknown as MovementJoin[]).map(({ performer, lot, location, ...m }) => ({
+      ...m, performed_by_name: performer?.display_name ?? null, batch_number: lot?.batch_number ?? null, location_code: location?.full_code ?? null, from_code: fromCode.get(m.moved_from_id ?? '') ?? null, corrected: corrected.has(m.id),
     })),
   }
 }
@@ -76,7 +83,6 @@ export async function saveItem(input: ItemInput): Promise<StoreItemRow> {
     p_maximum_level: input.maximumLevel ?? undefined,
     p_purchase_unit: opt(input.purchaseUnit),
     p_units_per_purchase_unit: input.unitsPerPurchaseUnit,
-    p_storage_location: opt(input.storageLocation),
     p_notes: opt(input.notes),
     p_status: input.withdrawn ? 'WITHDRAWN' : 'ACTIVE',
     p_status_reason: input.withdrawn ? opt(input.statusReason) : undefined,
@@ -89,7 +95,7 @@ export async function saveItem(input: ItemInput): Promise<StoreItemRow> {
 export async function setLevels(input: LevelsInput): Promise<StoreItemRow> {
   const { data, error } = await getSupabase().rpc('set_store_item_levels', {
     p_id: input.id, p_critical_level: input.criticalLevel, p_maximum_level: input.maximumLevel as number,
-    p_storage_location: input.storageLocation, p_expected_updated_at: input.expectedUpdatedAt,
+    p_expected_updated_at: input.expectedUpdatedAt,
   })
   if (error) throw toServiceError(error)
   return data
@@ -100,9 +106,10 @@ export async function setLotBlocked(input: { lotId: string; blocked: boolean; re
   if (error) throw toServiceError(error)
 }
 
-export async function recordExit(input: { lotId: string; type: ExitType; quantity: number; reason: string; requestId: string }): Promise<void> {
+export async function recordExit(input: { lotId: string; type: ExitType; quantity: number; reason: string; requestId: string; locationId: string | null }): Promise<void> {
   const { error } = await getSupabase().rpc('record_store_exit', {
     p_lot_id: input.lotId, p_movement_type: input.type, p_quantity: input.quantity, p_reason: opt(input.reason), p_request_id: input.requestId,
+    p_location_id: input.locationId ?? undefined,
   })
   if (error) throw toServiceError(error)
 }
@@ -140,7 +147,7 @@ export async function getReceipt(id: string): Promise<ReceiptDetail> {
   const db = getSupabase()
   const [receipt, lines] = await Promise.all([
     db.from('store_receipts').select(RECEIPT_SELECT).eq('id', id).maybeSingle(),
-    db.from('store_lots').select('*, item:store_items!store_lots_item_same_org(name, unit_label)').eq('receipt_id', id).order('line_no'),
+    db.from('store_lots').select('*, item:store_items!store_lots_item_same_org(name, unit_label), movements:store_movements!store_movements_lot(movement_type, location:store_locations!store_movements_location(full_code))').eq('receipt_id', id).order('line_no'),
   ])
   const failed = receipt.error ?? lines.error
   if (failed) throw toServiceError(failed)
@@ -148,8 +155,8 @@ export async function getReceipt(id: string): Promise<ReceiptDetail> {
   const row = receipt.data as unknown as ReceiptJoin
   return {
     receipt: toReceipt(row, await listSuppliers(row.facility_id)),
-    lines: (lines.data as unknown as (StoreLotRow & { item: { name: string; unit_label: string } })[])
-      .map(({ item, ...l }) => ({ ...l, item_name: item.name, unit_label: item.unit_label })),
+    lines: (lines.data as unknown as (StoreLotRow & { item: { name: string; unit_label: string }; movements: { movement_type: string; location: { full_code: string } | null }[] })[])
+      .map(({ item, movements, ...l }) => ({ ...l, item_name: item.name, unit_label: item.unit_label, entry_code: movements.find((m) => m.movement_type === 'RECEIPT')?.location?.full_code ?? null })),
   }
 }
 
@@ -164,7 +171,7 @@ export async function recordReceipt(input: ReceiptInput): Promise<StoreReceiptRo
     p_notes: opt(input.notes),
     p_request_id: input.requestId,
     p_lines: input.lines.map((l) => ({
-      item_id: l.itemId, batch_number: l.batchNumber, expiry_date: l.expiryDate,
+      item_id: l.itemId, batch_number: l.batchNumber, expiry_date: l.expiryDate, location_id: l.locationId,
       [l.inPacks ? 'packs' : 'quantity']: l.quantity,
       ...(l.cost == null ? {} : { [l.inPacks ? 'pack_cost' : 'unit_cost']: l.cost }),
     })),
@@ -195,7 +202,7 @@ export async function receiveDelivery(input: ReceiveDeliveryInput): Promise<Note
     p_order_id: input.orderId,
     p_lines: input.lines.map((l) => ({
       order_item_id: l.orderItemId, [l.inPacks ? 'packs' : 'quantity']: l.quantity, batch_number: l.batchNumber, expiry_date: l.expiryDate,
-      quantity_rejected: l.rejected, reject_reason: opt(l.rejectReason) ?? null,
+      quantity_rejected: l.rejected, reject_reason: opt(l.rejectReason) ?? null, location_id: l.locationId,
     })),
     p_invoice_number: opt(input.invoiceNumber),
     p_delivery_note_number: opt(input.deliveryNoteNumber),
@@ -303,7 +310,7 @@ export async function getAvailability(facilityId: string, destination: Destinati
 
 export async function listServices(facilityId: string): Promise<{ id: string; name: string }[]> {
   const { data, error } = await getSupabase().from('services').select('id, name')
-    .eq('facility_id', facilityId).eq('is_active', true).order('name')
+    .eq('facility_id', facilityId).eq('is_active', true).eq('store_destination', true).order('name')
   if (error) throw toServiceError(error)
   return data
 }

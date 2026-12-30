@@ -9,14 +9,19 @@ import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { useCorrectLot, useRecordExit, useSetLotBlocked } from '../hooks/useStore'
-import type { ExitType, Lot } from '../types'
+import type { ExitType, Lot, PlaceRow } from '../types'
+import { MoveForm, PlaceSelect } from './ItemPlaces'
+import { PLACE_GONE, placeKey, placeOf } from './locations'
 
 /** Perte, casse ou péremption : ce qui quitte le magasin sans être remis à personne. */
-function ExitForm({ lot, onDone }: { lot: Lot; onDone: () => void }) {
+function ExitForm({ lot, unit, places, onDone }: { lot: Lot; unit: string; places: PlaceRow[]; onDone: () => void }) {
   const record = useRecordExit()
   const expired = lot.expiry_date !== null && lot.expiry_date < todayIso()
   const [type, setType] = useState<ExitType | ''>(expired ? 'EXPIRY' : '')
-  const [quantity, setQuantity] = useState(expired ? String(lot.quantity_available) : '')
+  const [from, setFrom] = useState(places[0] ? placeKey(places[0]) : 'none')
+  const place = placeOf(places, from)
+  const here = place?.quantity ?? 0
+  const [quantity, setQuantity] = useState(expired ? String(here) : '')
   const [reason, setReason] = useState('')
   const [requestId, setRequestId] = useState(() => crypto.randomUUID())
   const [error, setError] = useState<string | null>(null)
@@ -27,11 +32,11 @@ function ExitForm({ lot, onDone }: { lot: Lot; onDone: () => void }) {
       e.preventDefault()
       if (busy) return
       const n = parseWhole(quantity)
-      const problem = !type ? 'Choisissez ce qui s’est passé.'
-        : !n || n > lot.quantity_available ? `Quantité : de 1 à ${lot.quantity_available}.`
+      const problem = !place ? PLACE_GONE : !type ? 'Choisissez ce qui s’est passé.'
+        : !n || n > here ? `Quantité : de 1 à ${here}.`
           : type !== 'EXPIRY' && !reason.trim() ? 'Expliquez ce qui s’est passé.' : null
       setError(problem)
-      if (!problem && type && n) record.mutate({ lotId: lot.id, type, quantity: n, reason, requestId }, { onSuccess: onDone, onError: (e) => { if (e instanceof ServiceError && e.code !== null) setRequestId(crypto.randomUUID()) } })
+      if (!problem && place && type && n) record.mutate({ lotId: lot.id, type, quantity: n, reason, requestId, locationId: place.location_id }, { onSuccess: onDone, onError: (e) => { if (e instanceof ServiceError && e.code !== null) setRequestId(crypto.randomUUID()) } })
     }}>
       <p className="text-sm">Cette quantité sort définitivement du stock.</p>
       <div className="grid gap-3 sm:grid-cols-4">
@@ -41,6 +46,7 @@ function ExitForm({ lot, onDone }: { lot: Lot; onDone: () => void }) {
         <TextField label="Quantité" inputMode="numeric" value={quantity} disabled={busy} onChange={(e) => setQuantity(numberInput(e.target.value))} />
         <TextField label={type === 'EXPIRY' ? 'Précision (facult.)' : 'Explication'} className="sm:col-span-2" value={reason} maxLength={300} disabled={busy}
           placeholder="ex. carton mouillé" onChange={(e) => setReason(e.target.value)} />
+        {(places.length > 1 || !place) && <PlaceSelect label="Pris à" places={places} unit={unit} value={from} disabled={busy} onChange={setFrom} />}
       </div>
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">
@@ -84,12 +90,13 @@ function CorrectForm({ lot, onDone }: { lot: Lot; onDone: () => void }) {
   )
 }
 
-export function LotActions({ lot }: { lot: Lot }) {
-  const [open, setOpen] = useState<'exit' | 'block' | 'correct' | null>(null)
+export function LotActions({ lot, unit, places, primaryCode }: { lot: Lot; unit: string; places: PlaceRow[]; primaryCode: string | null }) {
+  const [open, setOpen] = useState<'move' | 'exit' | 'block' | 'correct' | null>(null)
   const block = useSetLotBlocked()
   const close = () => { setOpen(null); block.reset() }
   const blocked = lot.blocked_at !== null
-  if (open === 'exit') return <ExitForm lot={lot} onDone={close} />
+  if (open === 'move') return <MoveForm lot={lot} unit={unit} places={places} primaryCode={primaryCode} onDone={close} />
+  if (open === 'exit') return <ExitForm lot={lot} unit={unit} places={places} onDone={close} />
   if (open === 'correct') return <CorrectForm lot={lot} onDone={close} />
   if (open === 'block') {
     return (
@@ -101,7 +108,8 @@ export function LotActions({ lot }: { lot: Lot }) {
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => setOpen('exit')}>Perte, casse…</Button>
+        <Button variant="outline" disabled={places.length === 0} onClick={() => setOpen('move')}>{places.some((p) => p.location_id === null) ? 'Ranger…' : 'Déplacer…'}</Button>
+        <Button variant="outline" disabled={places.length === 0} onClick={() => setOpen('exit')}>Perte, casse…</Button>
         {lot.batch_number && <Button variant="outline" onClick={() => setOpen('correct')}>Corriger le lot…</Button>}
         <Button variant="outline" disabled={block.isPending}
           onClick={() => (blocked ? block.mutate({ lotId: lot.id, blocked: false, reason: '' }) : setOpen('block'))}>

@@ -11,10 +11,13 @@ import { parseExpiry } from '@/modules/pharmacy/components/pharmacyChecks'
 import { formatQty, pluralUnit } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { CategoryBadge, ErrorText } from '@/modules/purchasing/components/Parts'
 import { numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
+import { LocationField } from '../components/LocationField'
+import { primaryPlace } from '../components/locations'
 import { StorePage } from '../components/Parts'
 import { deliveryLineIssue, deliveryUnits, unitsText, type DeliveryLineDraft } from '../components/storeChecks'
-import { useDeliveries, useReceiveDelivery } from '../hooks/useStore'
-import type { DeliveryItem, StoreDelivery } from '../types'
+import { useDeliveries, useReceiveDelivery, useStock } from '../hooks/useStore'
+import { useLocations } from '../hooks/useStoreSettings'
+import type { DeliveryItem, LocationRow, StoreDelivery } from '../types'
 
 let counter = 0
 function newLine(item: DeliveryItem): DeliveryLineDraft {
@@ -47,7 +50,7 @@ function Opening({ orderId }: { orderId: string }) {
   )
 }
 
-function LineFields({ line, item, health, onChange }: { line: DeliveryLineDraft; item: DeliveryItem; health: boolean; onChange: (patch: Partial<DeliveryLineDraft>) => void }) {
+function LineFields({ line, item, health, locations, placeId, onChange }: { line: DeliveryLineDraft; item: DeliveryItem; health: boolean; locations: LocationRow[] | undefined; placeId: string; onChange: (patch: Partial<DeliveryLineDraft>) => void }) {
   const stocked = !!item.store_item_id
   const unit = line.inPacks ? item.unit_label : (item.stock_unit ?? 'unité')
   const units = deliveryUnits(line, item)
@@ -78,6 +81,7 @@ function LineFields({ line, item, health, onChange }: { line: DeliveryLineDraft;
         {stocked && (
           <TextField label={health ? 'Péremption' : 'Péremption (facult.)'} className="sm:col-span-3" value={line.expiry} maxLength={10} placeholder="ex. 03/2028" onChange={(e) => onChange({ expiry: e.target.value })} />
         )}
+        {stocked && <LocationField label="Rangé à" className="sm:col-span-6" locations={locations} value={placeId} placeholder="à ranger plus tard" onChange={(id) => onChange({ locationId: id })} />}
       </div>
       {stocked && line.inPacks && item.units_per_unit > 1 && !!units && <p className="text-xs text-slate-600">Entre en stock : <strong>{formatQty(units, item.stock_unit)}</strong></p>}
     </fieldset>
@@ -86,6 +90,8 @@ function LineFields({ line, item, health, onChange }: { line: DeliveryLineDraft;
 
 function ReceiveForm({ delivery }: { delivery: StoreDelivery }) {
   const navigate = useNavigate()
+  const { user } = useAuth()
+  const facilityId = user?.facilityId ?? ''
   const receive = useReceiveDelivery()
   const today = todayIso()
   const inFlight = useRef(false)
@@ -97,12 +103,17 @@ function ReceiveForm({ delivery }: { delivery: StoreDelivery }) {
   const [notes, setNotes] = useState('')
   const [lines, setLines] = useState<DeliveryLineDraft[]>(() => items.map(newLine))
   const [error, setError] = useState<string | null>(null)
+  const stock = useStock(facilityId)
+  const locations = useLocations(facilityId)
   const busy = receive.isPending
   const itemOf = (l: DeliveryLineDraft) => items.find((i) => i.order_item_id === l.orderItemId) as DeliveryItem
+  const placeOf = (l: DeliveryLineDraft) => l.locationId ?? primaryPlace(itemOf(l).store_item_id, stock.data, locations.data)
   const issueOf = (l: DeliveryLineDraft, all: DeliveryLineDraft[]) => deliveryLineIssue(l, all, itemOf(l), delivery.health, today)
   const uncounted = lines.filter((l) => !l.quantity.trim() && !l.rejected.trim())
   const unsure = !error && receive.error instanceof ServiceError && receive.error.code === null
-  const message = error ?? receive.error?.message
+  // Sans la liste des emplacements, tout entrerait « à ranger » sans le dire.
+  const loading = stock.isPending || locations.isPending
+  const message = error ?? receive.error?.message ?? (stock.isLoadingError ? stock.error.message : locations.isLoadingError ? locations.error.message : undefined)
   // Envoi peut-être passé : on ne corrige plus, on renvoie la même saisie (la base reconnaît un double envoi).
   const locked = busy || unsure
 
@@ -125,6 +136,7 @@ function ReceiveForm({ delivery }: { delivery: StoreDelivery }) {
         !!units && `${formatQty(parseWhole(l.quantity) ?? 0, l.inPacks ? item.unit_label : item.stock_unit)}`,
         !!units && l.inPacks && item.units_per_unit > 1 && `soit ${formatQty(units, item.stock_unit)}`,
         !!units && l.batchNumber.trim() && `lot ${l.batchNumber.trim()}`, !!units && l.expiry.trim() && `périme ${l.expiry.trim()}`,
+        !!units && !!item.store_item_id && locations.data?.find((x) => x.id === placeOf(l))?.full_code,
         rejected > 0 && `refusé : ${formatQty(rejected, item.unit_label)}`,
       ].filter(Boolean).join(', '),
       missing: issueOf(l, lines) ?? undefined,
@@ -149,7 +161,7 @@ function ReceiveForm({ delivery }: { delivery: StoreDelivery }) {
         return {
           orderItemId: l.orderItemId, quantity: parseWhole(l.quantity) ?? 0, inPacks: l.inPacks,
           batchNumber: entering && delivery.health ? l.batchNumber.trim() : null, expiryDate: entering && l.expiry.trim() ? parseExpiry(l.expiry) : null,
-          rejected: parseWhole(l.rejected) ?? 0, rejectReason: l.rejectReason,
+          rejected: parseWhole(l.rejected) ?? 0, rejectReason: l.rejectReason, locationId: entering ? placeOf(l) || null : null,
         }
       }),
     }).then((d) => navigate(d.entryId ? `/magasin/entrees/${d.entryId}` : '/magasin/livraisons', {
@@ -175,7 +187,7 @@ function ReceiveForm({ delivery }: { delivery: StoreDelivery }) {
             sibling={{ label: 'Ajouter un autre lot', when: (l) => !!itemOf(l).store_item_id, create: (l) => ({ ...newLine(itemOf(l)), inPacks: l.inPacks }) }}
             // Un article de la commande reste affiché : on écrit 0 s'il n'est pas livré.
             canRemove={(l) => lines.filter((x) => x.orderItemId === l.orderItemId).length > 1}
-            renderForm={(l, _rank, change) => <LineFields line={l} item={itemOf(l)} health={delivery.health} onChange={(patch) => change({ ...l, ...patch })} />} />
+            renderForm={(l, _rank, change) => <LineFields line={l} item={itemOf(l)} health={delivery.health} locations={locations.data} placeId={placeOf(l)} onChange={(patch) => change({ ...l, ...patch })} />} />
         </fieldset>
         {!locked && uncounted.length > 0 && uncounted.length < lines.length && (
           <Button variant="outline" onClick={() => { edited(); setLines((all) => all.map((l) => (l.quantity.trim() ? l : { ...l, quantity: '0' }))) }}>Le reste n’est pas livré</Button>
@@ -183,7 +195,7 @@ function ReceiveForm({ delivery }: { delivery: StoreDelivery }) {
         <TextField label="Remarques (facult.)" value={notes} maxLength={500} disabled={locked} onChange={(e) => setNotes(e.target.value)} />
         {message && <ErrorText>{message}{unsure && ' L’envoi est peut-être passé : la saisie est bloquée, appuyez sur « Réessayer ». Elle ne sera pas comptée deux fois.'}</ErrorText>}
         <div className="flex gap-2">
-          <Button type="submit" variant="module" disabled={busy}>{busy ? 'Envoi…' : unsure ? 'Réessayer' : 'Enregistrer la livraison'}</Button>
+          <Button type="submit" variant="module" disabled={busy || loading}>{busy ? 'Envoi…' : unsure ? 'Réessayer' : 'Enregistrer la livraison'}</Button>
           {!busy && <Link to="/magasin/livraisons" className="inline-flex items-center px-3 text-sm underline">Annuler</Link>}
         </div>
       </form>

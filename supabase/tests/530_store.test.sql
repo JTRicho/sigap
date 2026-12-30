@@ -68,7 +68,7 @@ grant execute on function pg_temp.v(text) to authenticated;
 -- Droits ----------------------------------------------------------------------------------
 select is((select array_agg(p.code::text order by p.code) from public.role_permissions rp join public.roles r on r.id = rp.role_id
            join public.permissions p on p.id = rp.permission_id where r.code = 'MAGASINIER'),
-          array['hr.self', 'purchasing.request', 'store.issue', 'store.manage_catalog', 'store.manage_stock', 'store.receive', 'store.view'], 'droits du magasinier');
+          array['hr.self', 'purchasing.request', 'store.issue', 'store.manage_catalog', 'store.manage_settings', 'store.manage_stock', 'store.receive', 'store.view'], 'droits du magasinier');
 select is((select count(*)::int from public.role_permissions rp join public.permissions p on p.id = rp.permission_id where p.code = 'store.request'),
           21, 'tous les profils actifs demandent au magasin, sauf le magasinier');
 select is((select count(*)::int from public.store_items where kind = 'MEDICAL'), (select count(*)::int from public.pharmacy_products),
@@ -90,7 +90,7 @@ select throws_ok($$select public.save_store_item(pg_temp.it('Gants'), 'Gants', '
 select throws_ok($$select public.save_store_item(pg_temp.it('Papier'), 'Papier A4', 'OFFICE', 'feuille',
                      p_expected_updated_at => (select updated_at from public.store_items where id = pg_temp.it('Papier')))$$,
                  '22023', null, 'l''unité d''un article déjà en stock ne change plus');
-select lives_ok($$select public.set_store_item_levels(pg_temp.it('PARA-500'), 1000, 8000, 'Réserve',
+select lives_ok($$select public.set_store_item_levels(pg_temp.it('PARA-500'), 1000, 8000,
                     (select updated_at from public.store_items where id = pg_temp.it('PARA-500')))$$, 'le seuil d''un produit médical se règle au magasin');
 select pg_temp.login('1015');
 select throws_ok($$select public.save_store_item(null, 'y', 'OTHER', 'pièce')$$, '42501', null, 'le pharmacien ne tient pas les fournitures');

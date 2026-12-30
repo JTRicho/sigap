@@ -12,10 +12,13 @@ import { parseExpiry } from '@/modules/pharmacy/components/pharmacyChecks'
 import { canDeliver, formatQty, pluralUnit } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { addDays, fold, numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
+import { LocationField } from '../components/LocationField'
+import { primaryPlace } from '../components/locations'
 import { StorePage } from '../components/Parts'
 import { receiptLineIssue, type ReceiptLineDraft } from '../components/storeChecks'
 import { useDeliveries, useRecordReceipt, useStock, useSuppliers } from '../hooks/useStore'
-import type { StockRow } from '../types'
+import { useLocations } from '../hooks/useStoreSettings'
+import type { LocationRow, StockRow } from '../types'
 
 let counter = 0
 function newLine(): ReceiptLineDraft {
@@ -24,7 +27,7 @@ function newLine(): ReceiptLineDraft {
 }
 const isBlank = (l: ReceiptLineDraft) => !l.itemId && !l.quantity.trim() && !l.batchNumber.trim()
 
-function LineFields({ line, items, noHealth, onChange }: { line: ReceiptLineDraft; items: StockRow[]; noHealth: string | null; onChange: (patch: Partial<ReceiptLineDraft>) => void }) {
+function LineFields({ line, items, locations, placeId, noHealth, onChange }: { line: ReceiptLineDraft; items: StockRow[]; locations: LocationRow[] | undefined; placeId: string; noHealth: string | null; onChange: (patch: Partial<ReceiptLineDraft>) => void }) {
   const [search, setSearch] = useState('')
   const item = items.find((i) => i.item_id === line.itemId)
   const q = fold(search.trim())
@@ -37,7 +40,7 @@ function LineFields({ line, items, noHealth, onChange }: { line: ReceiptLineDraf
         <TextField label="Chercher" className="sm:col-span-2" type="search" value={search} placeholder="nom ou code" onChange={(e) => setSearch(e.target.value)} />
         <SelectField label="Article" className="sm:col-span-4" value={line.itemId} placeholder={options.length === 0 ? '— aucun article trouvé —' : '— choisir —'}
           options={options.map((i) => ({ value: i.item_id, label: i.name }))}
-          onChange={(e) => onChange({ itemId: e.target.value, inPacks: false, quantity: '', cost: '', batchNumber: '', expiry: '' })} />
+          onChange={(e) => onChange({ itemId: e.target.value, inPacks: false, quantity: '', cost: '', batchNumber: '', expiry: '', locationId: undefined })} />
         {noHealth && q && options.length === 0 && <p className="text-sm text-slate-700 sm:col-span-6">{noHealth}</p>}
         {item?.kind === 'GENERAL' && (
           <TextField label="Péremption (facult.)" className="sm:col-span-2" value={line.expiry} maxLength={10} placeholder="ex. 03/2028" onChange={(e) => onChange({ expiry: e.target.value })} />
@@ -56,6 +59,7 @@ function LineFields({ line, items, noHealth, onChange }: { line: ReceiptLineDraf
         )}
         <TextField label={`Quantité (en ${pluralUnit(unit, 2)})`} className="sm:col-span-2" inputMode="numeric" value={line.quantity} onChange={(e) => onChange({ quantity: numberInput(e.target.value) })} />
         <TextField label={`Coût pour 1 ${unit} (FCFA, facult.)`} className="sm:col-span-2" inputMode="numeric" value={line.cost} onChange={(e) => onChange({ cost: numberInput(e.target.value) })} />
+        {item && <LocationField label="Rangé à" className="sm:col-span-6" locations={locations} value={placeId} placeholder="à ranger plus tard" onChange={(id) => onChange({ locationId: id })} />}
       </div>
     </div>
   )
@@ -69,6 +73,8 @@ export function StoreReceiptNewPage() {
   const stock = useStock(facilityId)
   const suppliers = useSuppliers(facilityId)
   const awaited = useDeliveries(facilityId)
+  const locations = useLocations(facilityId)
+  const placeOf = (l: ReceiptLineDraft) => l.locationId ?? primaryPlace(l.itemId, stock.data, locations.data)
   const record = useRecordReceipt()
   const today = todayIso()
   const inFlight = useRef(false)
@@ -109,7 +115,8 @@ export function StoreReceiptNewPage() {
     const cost = parseWhole(l.cost)
     return {
       title: item?.name ?? 'Article à choisir',
-      details: [formatQty(units, item?.unit_label), l.batchNumber.trim() && `lot ${l.batchNumber.trim()}`, l.expiry.trim() && `périme ${l.expiry.trim()}`, cost != null && formatFcfa(cost * quantity)]
+      details: [formatQty(units, item?.unit_label), l.batchNumber.trim() && `lot ${l.batchNumber.trim()}`, l.expiry.trim() && `périme ${l.expiry.trim()}`, cost != null && formatFcfa(cost * quantity),
+        locations.data?.find((x) => x.id === placeOf(l))?.full_code]
         .filter(Boolean).join(', '),
       missing: issueOf(l) ?? undefined,
     }
@@ -134,17 +141,17 @@ export function StoreReceiptNewPage() {
         const medical = items.find((i) => i.item_id === l.itemId)?.kind === 'MEDICAL'
         return {
           itemId: l.itemId, batchNumber: medical ? l.batchNumber.trim() : null, expiryDate: l.expiry.trim() ? parseExpiry(l.expiry) : null,
-          quantity: parseWhole(l.quantity) ?? 0, inPacks: l.inPacks, cost: parseWhole(l.cost),
+          quantity: parseWhole(l.quantity) ?? 0, inPacks: l.inPacks, cost: parseWhole(l.cost), locationId: placeOf(l) || null,
         }
       }),
     }).then((r) => navigate(`/magasin/entrees/${r.id}`, { replace: true }), () => { inFlight.current = false })
   }
 
-  const loadError = [stock, suppliers].find((x) => x.isLoadingError)?.error
+  const loadError = [stock, suppliers, locations].find((x) => x.isLoadingError)?.error
   const message = error ?? record.error?.message
   return (
     <StorePage title="nouvelle entrée">
-      {loadError ? <ErrorText>{loadError.message}</ErrorText> : stock.isPending || suppliers.isPending ? <p className="text-slate-600">Chargement…</p> : (
+      {loadError ? <ErrorText>{loadError.message}</ErrorText> : stock.isPending || suppliers.isPending || locations.isPending ? <p className="text-slate-600">Chargement…</p> : (
         <form noValidate aria-label="Nouvelle entrée" className="max-w-5xl space-y-4" onChange={edited} onSubmit={(e) => { e.preventDefault(); send() }}>
           <div className="grid gap-3 sm:grid-cols-4">
             <SelectField label="Ce qui entre" value={kind} disabled={busy} placeholder={null}
@@ -177,7 +184,7 @@ export function StoreReceiptNewPage() {
           <fieldset disabled={busy} aria-label="Articles reçus" className="min-w-0">
             <EntryList entries={lines} onChange={(next) => { edited(); setLines(next) }} create={newLine} startOpen confirmOnEnter max={100} noun="article"
               confirmLabel="Ajouter à l’entrée" problemOf={issueOf} summaryOf={summary}
-              renderForm={(l, _rank, change) => <LineFields line={l} items={items} noHealth={noHealth} onChange={(patch) => change({ ...l, ...patch })} />} />
+              renderForm={(l, _rank, change) => <LineFields line={l} items={items} locations={locations.data} placeId={placeOf(l)} noHealth={noHealth} onChange={(patch) => change({ ...l, ...patch })} />} />
           </fieldset>
           {message && <ErrorText>{message}</ErrorText>}
           <div className="flex gap-2">

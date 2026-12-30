@@ -94,7 +94,7 @@ export function StoreReceiptPage() {
             )}
             <table className="w-full text-left text-sm">
               <thead><tr className="border-b border-slate-200 text-slate-600">
-                <th className={TH}>Article</th><th className={TH}>Lot</th><th className={TH}>Péremption</th><th className={`${TH} text-right`}>Reçu</th>
+                <th className={TH}>Article</th><th className={TH}>Lot</th><th className={TH}>Péremption</th><th className={TH}>Rangé à</th><th className={`${TH} text-right`}>Reçu</th>
                 <th className={`${TH} text-right`}>Coût unitaire</th><th className={`${TH} text-right`}>Encore en stock</th>
               </tr></thead>
               <tbody>
@@ -103,6 +103,7 @@ export function StoreReceiptPage() {
                     <td className={TD}><Link className="text-(--mod) underline" to={`/magasin/articles/${l.item_id}`}>{l.item_name}</Link></td>
                     <td className={TD}>{l.batch_number ?? '—'}</td>
                     <td className={TD}>{l.expiry_date ? formatDate(l.expiry_date) : '—'}</td>
+                    <td className={TD}>{l.entry_code ? <span className="font-mono text-xs">{l.entry_code}</span> : 'entré sans emplacement'}</td>
                     <td className={`${TD} text-right`}>{receipt.cancelled_at ? '—' : formatQty(l.quantity_received, l.unit_label)}</td>
                     <td className={`${TD} text-right`}>{l.unit_cost == null ? '—' : formatUnitCost(l.unit_cost)}</td>
                     <td className={`${TD} text-right`}>{formatQty(l.quantity_available, l.unit_label)}</td>

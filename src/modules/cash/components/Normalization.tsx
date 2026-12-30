@@ -1,30 +1,16 @@
-import qrcode from 'qrcode-generator'
 import { Link } from 'react-router'
 import { formatDate } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
+import { QrCode } from '@/core/ui/QrCode'
 import { useNormalizationsToDo, useNormalizeInvoice } from '../hooks/useNormalization'
 import type { InvoiceNormalization, Normalization } from '../services/normalizationService'
 import { formatFcfa } from './money'
-
-function QrCode({ text }: { text: string }) {
-  const qr = qrcode(0, 'M')
-  qr.addData(text)
-  qr.make()
-  const size = qr.getModuleCount()
-  let path = ''
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (qr.isDark(y, x)) path += `M${x + 4} ${y + 4}h1v1h-1z`
-  return (
-    <svg role="img" aria-label="QR code de la facture normalisée" viewBox={`0 0 ${size + 8} ${size + 8}`} className="size-32 shrink-0 bg-white" shapeRendering="crispEdges">
-      <path d={path} fill="#000" />
-    </svg>
-  )
-}
 
 /** Mentions de l'administration fiscale, imprimées sur la facture ou l'avoir. */
 export function NormalizedMentions({ state, row, title }: { state: InvoiceNormalization; row: Normalization; title: string }) {
   return (
     <section aria-label={title} className="flex flex-wrap items-center gap-3 border border-slate-400 p-2">
-      {row.dgi_qr && <QrCode text={row.dgi_qr} />}
+      {row.dgi_qr && <QrCode label="QR code de la facture normalisée" text={row.dgi_qr} />}
       <div className="min-w-48 flex-1">
         <p className="font-semibold">{title}</p>
         {state.environment === 'TEST' && <p className="font-semibold text-red-800">ESSAI, SANS VALEUR FISCALE</p>}

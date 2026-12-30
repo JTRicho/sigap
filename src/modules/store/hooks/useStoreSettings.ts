@@ -1,0 +1,82 @@
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import * as service from '../services/storeSettingsService'
+import type { HistoryFilter } from '../types'
+
+// Sous la clé « store » : une opération du magasin relit aussi les emplacements, et l'inverse.
+const root = 'store'
+
+export function useLocations(facilityId: string, enabled = true) {
+  return useQuery({ queryKey: [root, 'locations', facilityId], queryFn: () => service.listLocations(facilityId), enabled: enabled && facilityId !== '' })
+}
+export function useNextCode(facilityId: string, parentId: string | null, level: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [root, 'next-code', facilityId, parentId, level], queryFn: () => service.nextLocationCode(facilityId, parentId, level),
+    enabled: enabled && facilityId !== '', refetchOnMount: 'always',
+  })
+}
+export function useCodeRules(facilityId: string) {
+  return useQuery({ queryKey: [root, 'code-rules', facilityId], queryFn: () => service.listCodeRules(facilityId), enabled: facilityId !== '' })
+}
+export function useLocationCounts(facilityId: string) {
+  return useQuery({ queryKey: [root, 'location-counts', facilityId], queryFn: () => service.listLocationCounts(facilityId), enabled: facilityId !== '' })
+}
+export function useLocationContents(facilityId: string, locationId: string | null) {
+  return useQuery({ queryKey: [root, 'location-contents', facilityId, locationId], queryFn: () => service.getLocationContents(facilityId, locationId), enabled: facilityId !== '' })
+}
+export function useLocationPlan(facilityId: string, locationId: string) {
+  return useQuery({ queryKey: [root, 'location-plan', facilityId, locationId], queryFn: () => service.listPlannedPlaces(facilityId, { locationId }), enabled: facilityId !== '' })
+}
+export function useItemPlan(facilityId: string, itemId: string) {
+  return useQuery({ queryKey: [root, 'item-plan', facilityId, itemId], queryFn: () => service.listPlannedPlaces(facilityId, { itemId }), enabled: facilityId !== '' && itemId !== '' })
+}
+export function useItemPlaces(facilityId: string, itemIds: string[]) {
+  return useQuery({
+    queryKey: [root, 'item-places', facilityId, ...itemIds], queryFn: () => service.listItemPlaces(facilityId, itemIds),
+    enabled: facilityId !== '' && itemIds.length > 0,
+  })
+}
+export function useDestinations(facilityId: string) {
+  return useQuery({ queryKey: [root, 'destinations', facilityId], queryFn: () => service.listDestinations(facilityId), enabled: facilityId !== '' })
+}
+export function usePeople() {
+  return useQuery({ queryKey: [root, 'people'], queryFn: service.listPeople })
+}
+export function useHistory(filter: HistoryFilter) {
+  return useInfiniteQuery({
+    queryKey: [root, 'history', filter],
+    queryFn: ({ pageParam }) => service.listHistory(filter, pageParam),
+    initialPageParam: null as number | null,
+    getNextPageParam: (last) => (last.length === service.HISTORY_PAGE ? last[last.length - 1].id : undefined),
+    enabled: filter.facilityId !== '',
+  })
+}
+
+/** Rechargé après succès ET après refus : un refus vient souvent de données périmées à l'écran. */
+function useInvalidate() {
+  const queryClient = useQueryClient()
+  return () => queryClient.invalidateQueries({ queryKey: [root] })
+}
+export function useSaveLocation() {
+  return useMutation({ mutationFn: service.saveLocation, onSettled: useInvalidate() })
+}
+export function useSetLocationActive() {
+  return useMutation({ mutationFn: service.setLocationActive, onSettled: useInvalidate() })
+}
+export function useSaveCodeRules() {
+  return useMutation({ mutationFn: service.saveCodeRules, onSettled: useInvalidate() })
+}
+export function useSavePlan() {
+  return useMutation({ mutationFn: service.savePlannedPlaces, onSettled: useInvalidate() })
+}
+export function useMoveLot() {
+  return useMutation({ mutationFn: service.moveLot, onSettled: useInvalidate() })
+}
+export function usePutAway() {
+  return useMutation({ mutationFn: service.putAwayStock, onSettled: useInvalidate() })
+}
+export function useSaveDestination() {
+  return useMutation({ mutationFn: service.saveDestination, onSettled: useInvalidate() })
+}
+export function useSetDestinationActive() {
+  return useMutation({ mutationFn: service.setDestinationActive, onSettled: useInvalidate() })
+}

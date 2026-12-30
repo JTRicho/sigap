@@ -1185,26 +1185,46 @@ insert into public.numbering_sequences (organization_id, facility_id, document_t
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'STORE_REQUEST', 'DMG'),
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101', 'STORE_HANDOVER', 'BSM');
 
+-- Emplacements : un magasin, une zone par famille, des rayonnages ; le code imprimé est celui que SIGAP assemble.
+insert into public.store_locations (id, organization_id, facility_id, parent_id, level, code, full_code, name, created_by)
+select ('00000000-0000-4000-8000-0000000015' || v.n)::uuid, '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000101',
+       ('00000000-0000-4000-8000-0000000015' || v.parent)::uuid, v.level, v.code, v.full_code, v.name, '00000000-0000-4000-8000-000000001022'
+from (values
+  ('01', null, 1, 'MAG01', 'MAG01',            'Magasin principal'),
+  ('02', '01', 2, 'ZFOU',  'MAG01-ZFOU',       'Fournitures'),
+  ('03', '01', 2, 'ZMED',  'MAG01-ZMED',       'Réserve médicale'),
+  ('04', '02', 3, 'R001',  'MAG01-ZFOU-R001',  'Bureau'),
+  ('05', '02', 3, 'R002',  'MAG01-ZFOU-R002',  'Entretien'),
+  ('06', '02', 3, 'R003',  'MAG01-ZFOU-R003',  'Linge et petit matériel'),
+  ('07', '04', 4, 'E01',   'MAG01-ZFOU-R001-E01', 'Papier et registres'),
+  ('08', '04', 4, 'E02',   'MAG01-ZFOU-R001-E02', 'Stylos et consommables informatiques'),
+  ('09', '03', 3, 'R001',  'MAG01-ZMED-R001',  'Perfusions et seringues')) as v (n, parent, level, code, full_code, name);
+
 create temporary table seed_store (n int, name text, category text, unit text, pack text, per_pack int, critical int, maximum int, place text, qty int, cost int);
 insert into seed_store values
-  (1, 'Papier A4, ramette de 500 feuilles', 'OFFICE',      'ramette', 'carton', 5,  20, 100, 'Rayon A1', 45, 3000),
-  (2, 'Stylo à bille bleu',                 'OFFICE',      'pièce',   'boîte',  50, 50, 500, 'Rayon A2', 180, 100),
-  (3, 'Registre 200 pages',                 'OFFICE',      'pièce',   null,     1,  10, 60,  'Rayon A3', 24, 2500),
-  (4, 'Eau de Javel, bidon de 5 litres',    'CLEANING',    'bidon',   'carton', 4,  10, 60,  'Rayon B1', 32, 3500),
-  (5, 'Savon liquide, bidon de 5 litres',   'CLEANING',    'bidon',   'carton', 4,  8,  40,  'Rayon B1', 18, 4500),
-  (6, 'Sac poubelle 100 litres',            'CLEANING',    'pièce',   'rouleau', 10, 100, 1000, 'Rayon B2', 420, 75),
-  (7, 'Toner noir pour imprimante',         'IT',          'pièce',   null,     1,  4,  15,  'Rayon C1', 3, 38000),
-  (8, 'Drap de lit une place',              'LINEN',       'pièce',   null,     1,  20, 120, 'Rayon D1', 64, 5500),
-  (9, 'Ampoule LED 12 W',                   'MAINTENANCE', 'pièce',   null,     1,  15, 80,  'Rayon E1', 0, 1500);
+  (1, 'Papier A4, ramette de 500 feuilles', 'OFFICE',      'ramette', 'carton', 5,  20, 100, '07', 45, 3000),
+  (2, 'Stylo à bille bleu',                 'OFFICE',      'pièce',   'boîte',  50, 50, 500, '08', 180, 100),
+  (3, 'Registre 200 pages',                 'OFFICE',      'pièce',   null,     1,  10, 60,  '07', 24, 2500),
+  (4, 'Eau de Javel, bidon de 5 litres',    'CLEANING',    'bidon',   'carton', 4,  10, 60,  '05', 32, 3500),
+  (5, 'Savon liquide, bidon de 5 litres',   'CLEANING',    'bidon',   'carton', 4,  8,  40,  '05', 18, 4500),
+  (6, 'Sac poubelle 100 litres',            'CLEANING',    'pièce',   'rouleau', 10, 100, 1000, '05', 420, 75),
+  (7, 'Toner noir pour imprimante',         'IT',          'pièce',   null,     1,  4,  15,  '08', 3, 38000),
+  (8, 'Drap de lit une place',              'LINEN',       'pièce',   null,     1,  20, 120, '06', 64, 5500),
+  (9, 'Ampoule LED 12 W',                   'MAINTENANCE', 'pièce',   null,     1,  15, 80,  '06', 0, 1500);
 insert into public.store_items (organization_id, kind, category, name, unit_label, purchase_unit, units_per_purchase_unit,
-                                critical_level, maximum_level, storage_location, created_by)
-select '00000000-0000-4000-8000-000000000001', 'GENERAL', category, name, unit, pack, per_pack, critical, maximum, place,
+                                critical_level, maximum_level, created_by)
+select '00000000-0000-4000-8000-000000000001', 'GENERAL', category, name, unit, pack, per_pack, critical, maximum,
        '00000000-0000-4000-8000-000000001022'
 from seed_store order by n;
-update public.store_items i set critical_level = v.critical, maximum_level = v.maximum, storage_location = 'Réserve médicale'
+update public.store_items i set critical_level = v.critical, maximum_level = v.maximum
 from (values ('SERING-5', 1000, 10000), ('PERF-SET', 200, 2000), ('RL-500', 100, 1000)) as v (code, critical, maximum)
 join public.pharmacy_products p on p.code = v.code
 where i.product_id = p.id;
+insert into public.store_item_locations (organization_id, facility_id, item_id, location_id, is_primary, created_by)
+select i.organization_id, '00000000-0000-4000-8000-000000000101', i.id, ('00000000-0000-4000-8000-0000000015' || coalesce(s.place, '09'))::uuid, true,
+       '00000000-0000-4000-8000-000000001022'
+from public.store_items i left join seed_store s on s.name = i.name left join public.pharmacy_products p on p.id = i.product_id
+where s.name is not null or p.code in ('SERING-5', 'PERF-SET', 'RL-500');
 
 with r as (
   insert into public.store_receipts (organization_id, facility_id, kind, received_on, notes, received_by, created_by)
@@ -1219,8 +1239,10 @@ with r as (
   returning id, organization_id, facility_id, item_id, unit_cost, line_no
 )
 select * into temporary table seed_store_lots from l;
-insert into public.store_movements (organization_id, facility_id, lot_id, item_id, movement_type, quantity, unit_cost, occurred_on, performed_by, created_by)
-select l.organization_id, l.facility_id, l.id, l.item_id, 'RECEIPT', s.qty, l.unit_cost, app.org_today(l.organization_id) - 10,
+insert into public.store_movements (organization_id, facility_id, lot_id, item_id, movement_type, quantity, unit_cost, location_id, occurred_on, performed_by, created_by)
+-- Les draps ne sont pas encore rangés.
+select l.organization_id, l.facility_id, l.id, l.item_id, 'RECEIPT', s.qty, l.unit_cost,
+       case when s.n <> 8 then ('00000000-0000-4000-8000-0000000015' || s.place)::uuid end, app.org_today(l.organization_id) - 10,
        '00000000-0000-4000-8000-000000001022', '00000000-0000-4000-8000-000000001022'
 from seed_store_lots l join seed_store s on s.n = l.line_no;
 drop table seed_store, seed_store_lots;
