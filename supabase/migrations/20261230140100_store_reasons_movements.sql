@@ -21,7 +21,7 @@ immutable
 set search_path = ''
 as $$
   values ('DELIVERY', true, false), ('OPENING', true, false), ('RETURN', false, false),
-         ('ISSUE_SERVICE', true, false), ('TRANSFER_PHARMACY', true, false), ('INTERNAL_USE', false, false), ('LOSS', false, true), ('DAMAGE', false, true),
+         ('ISSUE_SERVICE', true, false), ('TRANSFER_PHARMACY', true, false), ('INTERNAL_USE', false, true), ('LOSS', false, true), ('DAMAGE', false, true),
          ('EXPIRY', false, false), ('DESTRUCTION', false, true), ('SUPPLIER_RETURN', false, true), ('OTHER_EXIT', false, true),
          ('PUT_AWAY', true, false), ('MOVE', false, false), ('STORE_TRANSFER', false, false),
          ('QUARANTINE', false, true), ('BLOCKED', false, true)
@@ -82,10 +82,10 @@ alter table public.store_movements
   add constraint store_movements_sign check ((movement_type in ('RECEIPT', 'TRANSFER_REFUSED', 'ISSUE_CANCEL', 'EXIT_CANCEL', 'MOVE_IN', 'RETURN')) = (quantity > 0)),
   add constraint store_movements_corrected check ((movement_type in ('TRANSFER_REFUSED', 'ISSUE_CANCEL', 'EXIT_CANCEL', 'RETURN_CANCEL')) = (corrected_movement_id is not null)),
   -- L'explication : obligatoire ici pour les mouvements sensibles, ailleurs selon le motif.
-  add constraint store_movements_reason check (movement_type in ('RECEIPT', 'ISSUE_SERVICE', 'TRANSFER_PHARMACY', 'EXPIRY', 'MOVE_OUT', 'MOVE_IN', 'INTERNAL_USE', 'RETURN')
+  add constraint store_movements_reason check (movement_type in ('RECEIPT', 'ISSUE_SERVICE', 'TRANSFER_PHARMACY', 'EXPIRY', 'MOVE_OUT', 'MOVE_IN', 'RETURN')
                                                or btrim(coalesce(reason, '')) <> '');
 create index store_movements_returned_idx on public.store_movements (returned_movement_id) where returned_movement_id is not null;
-comment on column public.store_movements.reason_label is 'Nom du motif au moment du mouvement. Vide : mouvement d''avant les motifs, ou annulation.';
+comment on column public.store_movements.reason_label is 'Nom du motif au moment du mouvement. Vide : mouvement d''avant les motifs, annulation, casse ou manque constaté par la pharmacie.';
 comment on column public.store_movements.reason is 'Explication écrite par la personne.';
 comment on column public.store_movements.returned_movement_id is 'Remise dont l''article revient (RETURN), ou dont le retour est annulé (RETURN_CANCEL).';
 
@@ -267,7 +267,8 @@ as $$
   select up.id from up where up.parent_id is null
 $$;
 
--- Livraisons, remises, envois, casse constatée par la pharmacie : le motif se pose de lui-même.
+-- Livraisons, remises, envois : le motif se pose de lui-même. Ce que la pharmacie constate à la réception n'en porte pas :
+-- personne ne l'a choisi, et l'explication dit tout.
 create function app.set_store_movement_reason()
 returns trigger
 language plpgsql
@@ -286,7 +287,7 @@ begin
 end;
 $$;
 create trigger b_reason before insert on public.store_movements for each row
-  when (new.reason_id is null and new.movement_type in ('RECEIPT', 'ISSUE_SERVICE', 'TRANSFER_PHARMACY', 'LOSS', 'DAMAGE'))
+  when (new.reason_id is null and new.movement_type in ('RECEIPT', 'ISSUE_SERVICE', 'TRANSFER_PHARMACY'))
   execute function app.set_store_movement_reason();
 
 -- Une remise dont une partie est revenue ne s'annule plus en entier : le stock compterait deux fois ce qui est revenu.
@@ -297,6 +298,8 @@ security definer
 set search_path = ''
 as $$
 begin
+  -- Un retour en cours d'enregistrement tient ce verrou : l'attendre, puis compter.
+  perform 1 from public.store_lots l where l.id = new.lot_id for update;
   if (select coalesce(sum(m.quantity), 0) from public.store_movements m where m.returned_movement_id = new.corrected_movement_id) > 0 then
     raise exception 'Des articles de cette remise sont déjà revenus au magasin : annulez d''abord leur retour.' using errcode = '22023';
   end if;
@@ -322,7 +325,7 @@ begin
     into v_total, v_received
   from public.store_movements m where m.lot_id = new.lot_id;
   if new.movement_type in ('ISSUE_SERVICE', 'TRANSFER_PHARMACY', 'INTERNAL_USE', 'OTHER_EXIT') and not app.store_lot_usable(v_lot) then
-    raise exception 'Ce lot est bloqué, rappelé ou périmé : il ne sert pas. Rendez-le au fournisseur, détruisez-le ou notez sa perte.' using errcode = '22023';
+    raise exception 'Ce lot est en quarantaine, bloqué, rappelé ou périmé : il ne peut pas sortir pour être utilisé.' using errcode = '22023';
   end if;
   if v_total < 0 then
     raise exception 'Stock insuffisant : il ne reste que % dans ce lot.', v_lot.quantity_available using errcode = '22023';
@@ -634,6 +637,17 @@ $$;
 comment on function public.move_store_lot is 'Range un lot, le déplace, ou le transfère dans un autre magasin de l''établissement (store.manage_stock).';
 
 -- Retours des services ----------------------------------------------------------
+-- Qui a demandé, et qui a reçu, une remise.
+create function app.store_issue_people(p_handover_id uuid)
+returns uuid[]
+language sql
+stable
+set search_path = ''
+as $$
+  select array_remove(array[h.received_by, r.requested_by], null)
+  from public.store_handovers h join public.store_requests r on r.id = h.store_request_id where h.id = p_handover_id
+$$;
+
 create function public.record_store_return(p_movement_id uuid, p_quantity integer, p_returned_by uuid, p_reason_id uuid default null, p_note text default null,
   p_location_id uuid default null, p_request_id uuid default null)
 returns public.store_movements
@@ -648,6 +662,7 @@ declare
   v_row  public.store_movements;
   v_why  public.store_movement_reasons;
   v_left integer;
+  v_people uuid[];
 begin
   v_lot := app.lock_store_lot((select m.lot_id from public.store_movements m where m.id = p_movement_id));
   if p_request_id is not null then
@@ -665,6 +680,13 @@ begin
   if v_old.movement_type <> 'ISSUE_SERVICE' then
     raise exception 'Seul ce qui a été remis à un service revient ici.' using errcode = '22023';
   end if;
+  v_people := app.store_issue_people(v_old.handover_id);
+  if auth.uid() = any (v_people) then
+    raise exception 'Vous avez demandé ou reçu ces articles : une autre personne note leur retour.' using errcode = '42501';
+  end if;
+  if v_old.performed_at < now() - interval '1 year' then
+    raise exception 'Cette remise a plus d''un an : ses articles ne reviennent plus en stock.' using errcode = '22023';
+  end if;
   if exists (select 1 from public.store_movements m where m.corrected_movement_id = p_movement_id) then
     raise exception 'Cette remise a été annulée : tout est déjà revenu en stock.' using errcode = '22023';
   end if;
@@ -676,6 +698,9 @@ begin
      or not exists (select 1 from public.profiles pr where pr.id = p_returned_by and pr.organization_id = v_lot.organization_id)
      or not app.user_has_permission(p_returned_by, 'store.request', v_lot.facility_id) then
     raise exception 'Indiquez la personne du service qui rapporte les articles.' using errcode = '22023';
+  end if;
+  if v_note is null and not p_returned_by = any (v_people) then
+    raise exception 'Cette personne n''a ni demandé ni reçu ces articles : expliquez pourquoi elle les rapporte.' using errcode = '22023';
   end if;
   v_why := app.store_reason(v_lot.organization_id, 'RETURN', p_reason_id, v_note);
   insert into public.store_movements (organization_id, facility_id, lot_id, item_id, movement_type, quantity, unit_cost, location_id, returned_movement_id, returned_by,
@@ -701,11 +726,15 @@ declare
   v_lot    public.store_lots;
   v_old    public.store_movements;
   v_row    public.store_movements;
+  v_place  record;
 begin
   v_lot := app.lock_store_lot((select m.lot_id from public.store_movements m where m.id = p_movement_id));
   select m.* into v_old from public.store_movements m where m.id = p_movement_id;
   if v_old.movement_type <> 'RETURN' then
     raise exception 'Ce mouvement ne s''annule pas ici.' using errcode = '22023';
+  end if;
+  if auth.uid() = v_old.returned_by or auth.uid() = any (app.store_issue_people((select m.handover_id from public.store_movements m where m.id = v_old.returned_movement_id))) then
+    raise exception 'Vous avez demandé, reçu ou rapporté ces articles : une autre personne annule ce retour.' using errcode = '42501';
   end if;
   if exists (select 1 from public.store_movements m where m.corrected_movement_id = p_movement_id) then
     raise exception 'Ce retour est déjà annulé.' using errcode = '22023';
@@ -716,11 +745,14 @@ begin
   if v_old.performed_at < now() - interval '7 days' then
     raise exception 'Un retour s''annule dans les 7 jours.' using errcode = '22023';
   end if;
-  if coalesce((select p.quantity from app.store_lot_places p where p.lot_id = v_lot.id and p.location_id is not distinct from v_old.location_id), 0) < v_old.quantity then
-    raise exception 'Ces articles ne sont plus à l''endroit où ils ont été rangés : remettez-les-y d''abord.' using errcode = '22023';
+  -- Là où ils ont été rangés, sinon là où le lot a été déplacé depuis.
+  select p.location_id into v_place from app.store_lot_places p where p.lot_id = v_lot.id and p.quantity >= v_old.quantity
+  order by (p.location_id is not distinct from v_old.location_id) desc, p.quantity desc, p.location_id limit 1;
+  if not found then
+    raise exception 'Il n''y a plus assez de ce lot au même endroit pour annuler ce retour. Regroupez-le d''abord, ou vérifiez ce qui en est ressorti.' using errcode = '22023';
   end if;
   insert into public.store_movements (organization_id, facility_id, lot_id, item_id, movement_type, quantity, unit_cost, location_id, returned_movement_id, corrected_movement_id, reason, performed_by)
-  values (v_lot.organization_id, v_lot.facility_id, v_lot.id, v_lot.item_id, 'RETURN_CANCEL', -v_old.quantity, v_old.unit_cost, v_old.location_id, v_old.returned_movement_id, v_old.id, v_reason, auth.uid())
+  values (v_lot.organization_id, v_lot.facility_id, v_lot.id, v_lot.item_id, 'RETURN_CANCEL', -v_old.quantity, v_old.unit_cost, v_place.location_id, v_old.returned_movement_id, v_old.id, v_reason, auth.uid())
   returning * into v_row;
   perform app.emit_event('store.return_cancelled', 'store_lot', v_lot.id, v_lot.facility_id, '{}'::jsonb);
   return v_row;
@@ -729,7 +761,7 @@ $$;
 comment on function public.cancel_store_return is 'Annule un retour noté par erreur, dans les 7 jours (store.manage_stock).';
 
 create function public.store_returnable(p_facility_id uuid)
-returns table (movement_id uuid, request_id uuid, handover_number varchar, handed_at timestamptz, received_by uuid, received_by_name varchar, service_id uuid, service_name varchar,
+returns table (movement_id uuid, request_id uuid, handover_number varchar, handed_at timestamptz, received_by uuid, received_by_name varchar, requested_by uuid, service_id uuid, service_name varchar,
                item_id uuid, item_name varchar, unit_label varchar, batch_number varchar, expiry_date date, lot_state text, quantity integer, quantity_returned integer, location_id uuid)
 language plpgsql
 stable
@@ -741,7 +773,7 @@ begin
     raise exception 'Vous n''avez pas le droit de gérer le stock du magasin.' using errcode = '42501';
   end if;
   return query
-  select m.id, r.id, h.handover_number, h.handed_at, h.received_by, pr.display_name::varchar, sv.id, sv.name::varchar, i.id, i.name, i.unit_label, l.batch_number, l.expiry_date,
+  select m.id, r.id, h.handover_number, h.handed_at, h.received_by, pr.display_name::varchar, r.requested_by, sv.id, sv.name::varchar, i.id, i.name, i.unit_label, l.batch_number, l.expiry_date,
          app.store_lot_state(l), -m.quantity, b.quantity::integer, app.store_home_location(p_facility_id, i)
   from public.store_movements m
   join public.store_handovers h on h.id = m.handover_id and h.status = 'RECEIVED'
@@ -916,10 +948,10 @@ $$;
 comment on function public.store_handover_lines is 'Lignes d''une remise ou d''un envoi, avec ce qui a été refusé ou rendu : demandeur, receveur, magasin, pharmacie.';
 
 create function public.store_movement_list(p_facility_id uuid, p_types text[] default null, p_reason_id uuid default null, p_search text default null,
-  p_from date default null, p_to date default null, p_offset integer default 0, p_limit integer default 50)
+  p_from date default null, p_to date default null, p_offset integer default 0, p_limit integer default 50, p_item_id uuid default null)
 returns table (id uuid, performed_at timestamptz, performed_by_name varchar, movement_type varchar, reason_label varchar, reason varchar, quantity integer, value bigint,
                item_id uuid, item_name varchar, unit_label varchar, batch_number varchar, location_code varchar, from_code varchar, service_name varchar, document_number varchar,
-               returned_by_name varchar, handover_id uuid, corrected boolean)
+               supplier_name varchar, returned_by_name varchar, handover_id uuid, corrected boolean)
 language plpgsql
 stable
 security definer
@@ -933,12 +965,14 @@ begin
   return query
   select m.id, m.performed_at, p.display_name::varchar, m.movement_type, m.reason_label, m.reason, m.quantity, round(m.quantity * m.unit_cost)::bigint,
          i.id, i.name, i.unit_label, l.batch_number, s.full_code, f.full_code, sv.name::varchar,
-         coalesce(h.handover_number, case when m.movement_type in ('RECEIPT', 'RECEIPT_CANCEL') then rc.receipt_number end),
+         coalesce(h.handover_number, case when m.movement_type in ('RECEIPT', 'RECEIPT_CANCEL', 'SUPPLIER_RETURN') then rc.receipt_number end),
+         case when m.movement_type in ('RECEIPT', 'RECEIPT_CANCEL', 'SUPPLIER_RETURN') then sp.name end::varchar,
          b.display_name::varchar, m.handover_id, exists (select 1 from public.store_movements x where x.corrected_movement_id = m.id)
   from public.store_movements m
   join public.store_items i on i.id = m.item_id
   join public.store_lots l on l.id = m.lot_id
   join public.store_receipts rc on rc.id = l.receipt_id
+  left join public.pharmacy_suppliers sp on sp.id = rc.supplier_id
   join public.profiles p on p.id = m.performed_by
   left join public.profiles b on b.id = m.returned_by
   left join public.store_locations s on s.id = m.location_id
@@ -952,7 +986,8 @@ begin
   where m.organization_id = v_org and m.facility_id = p_facility_id and m.movement_type <> 'MOVE_OUT'
     and (p_types is null or m.movement_type = any (p_types))
     and (p_reason_id is null or m.reason_id = p_reason_id)
-    and (coalesce(v_search, '') = '' or strpos(app.normalize_text(concat_ws(' ', i.name, l.batch_number, sv.name, h.handover_number, rc.receipt_number)), v_search) > 0)
+    and (p_item_id is null or m.item_id = p_item_id)
+    and (coalesce(v_search, '') = '' or strpos(app.normalize_text(concat_ws(' ', i.name, l.batch_number, sv.name, sp.name, h.handover_number, rc.receipt_number)), v_search) > 0)
     -- Heure du Bénin.
     and (p_from is null or m.performed_at >= p_from::timestamp at time zone 'Africa/Porto-Novo')
     and (p_to is null or m.performed_at < (p_to + 1)::timestamp at time zone 'Africa/Porto-Novo')
@@ -1007,9 +1042,11 @@ begin
   ), issued as (
     -- Sorties des 90 derniers jours, annulations et retours déduits.
     select m.item_id, greatest(-sum(m.quantity), 0)::bigint as qty from public.store_movements m
-    where m.facility_id = p_facility_id 
+    where m.facility_id = p_facility_id
       and (m.movement_type in ('ISSUE_SERVICE', 'TRANSFER_PHARMACY', 'ISSUE_CANCEL', 'TRANSFER_REFUSED', 'INTERNAL_USE', 'RETURN', 'RETURN_CANCEL')
            or (m.movement_type = 'EXIT_CANCEL' and exists (select 1 from public.store_movements o where o.id = m.corrected_movement_id and o.movement_type = 'INTERNAL_USE')))
+      -- Le retour d'une remise plus ancienne ne diminue pas la consommation récente.
+      and (m.returned_movement_id is null or exists (select 1 from public.store_movements o where o.id = m.returned_movement_id and o.performed_at >= now() - interval '90 days'))
       and m.performed_at >= now() - interval '90 days' group by m.item_id
   ), waiting as (
     select ri.item_id, sum(ri.quantity_requested - ri.quantity_served)::bigint as qty
@@ -1119,12 +1156,12 @@ begin
                                   coalesce(jsonb_agg(jsonb_build_object('label', x.label, 'values', jsonb_build_array(x.value)) order by x.value desc, x.label), '[]'::jsonb))
         from (select coalesce(sv.name, 'Pharmacie') as label, round(-sum(m.quantity * m.unit_cost))::bigint as value
               from public.store_movements m
-              -- Ce qu'un service rend se déduit de ce qu'il a reçu.
+              -- Ce qu'un service rend se déduit de ce qu'il a reçu ce mois.
               left join public.store_movements o on o.id = m.returned_movement_id
               join public.store_handovers h on h.id = coalesce(o.handover_id, m.handover_id)
               join public.store_requests r on r.id = h.store_request_id
               left join public.services sv on sv.id = r.service_id
-              where m.facility_id = p_facility_id and m.performed_at >= w.month_start and (m.request_item_id is not null or m.returned_movement_id is not null)
+              where m.facility_id = p_facility_id and m.performed_at >= w.month_start and coalesce(o.performed_at, m.performed_at) >= w.month_start and (m.request_item_id is not null or m.returned_movement_id is not null)
               group by sv.name) x where x.value > 0))
     from stock s);
 end;
@@ -1263,7 +1300,7 @@ begin
   for f in
     select p.oid::regprocedure from pg_proc p
     where p.pronamespace = 'app'::regnamespace
-      and p.proname in ('store_reason_types', 'store_exit_types', 'create_store_reasons', 'store_reason', 'store_root', 'set_store_movement_reason', 'check_store_issue_cancel',
+      and p.proname in ('store_reason_types', 'store_exit_types', 'create_store_reasons', 'store_reason', 'store_root', 'store_issue_people', 'set_store_movement_reason', 'check_store_issue_cancel',
                         'check_store_reason_right', 'insert_store_move')
   loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);

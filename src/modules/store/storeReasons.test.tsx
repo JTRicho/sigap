@@ -43,7 +43,7 @@ const move = (over: Partial<JournalRow> = {}) => ({
   unit_label: 'ramette', batch_number: null, location_code: 'MAG01', from_code: null, service_name: null, document_number: null, returned_by_name: null, handover_id: null, corrected: false, ...over,
 }) as JournalRow
 const RETURNABLE = {
-  movement_id: 'mv9', request_id: 'r1', handover_number: 'BSM-1', handed_at: '2026-12-28T10:00:00Z', received_by: 'u-acc', received_by_name: 'Awa', service_id: 's1', service_name: 'Accueil', item_id: 'i1', item_name: 'Papier A4',
+  movement_id: 'mv9', request_id: 'r1', handover_number: 'BSM-1', handed_at: '2026-12-28T10:00:00Z', received_by: 'u-acc', received_by_name: 'Awa', requested_by: 'u-acc', service_id: 's1', service_name: 'Accueil', item_id: 'i1', item_name: 'Papier A4',
   unit_label: 'ramette', batch_number: null, expiry_date: null, lot_state: 'USABLE', quantity: 10, quantity_returned: 4, location_id: null,
 } as ReturnableRow
 
@@ -62,9 +62,10 @@ beforeEach(() => {
   settings.listReasons.mockResolvedValue(REASONS)
   settings.listLocations.mockResolvedValue([])
   store.getStock.mockResolvedValue([])
+  settings.listLotStates.mockResolvedValue([])
   store.listMovements.mockResolvedValue([move()])
   store.listReturnable.mockResolvedValue([RETURNABLE])
-  store.listReceivers.mockResolvedValue([{ user_id: 'u-acc', display_name: 'Awa', roles: '' }, { user_id: 'u-mag', display_name: 'Firmin', roles: '' }])
+  store.listReceivers.mockResolvedValue([{ user_id: 'u-acc', display_name: 'Awa', roles: '' }, { user_id: 'u-mag', display_name: 'Firmin', roles: '' }, { user_id: 'u-kof', display_name: 'Koffi', roles: '' }])
 })
 
 describe('motifs', () => {
@@ -78,8 +79,7 @@ describe('motifs', () => {
     expect(withType('Perte', 'Vol')).toBe('Perte : Vol')
     expect(withType('Retour d’un service', 'Retour d\'un service')).toBe('Retour d\'un service')
     expect(withType('Perte', 'perte')).toBe('perte')
-    expect(movementLabel({ movement_type: 'LOSS', from_code: null, reason_label: null })).toBe('Perte')
-    expect(movementLabel({ movement_type: 'MOVE_IN', from_code: 'A', reason_label: 'Réaffectation de stock' })).toBe('Réaffectation de stock')
+    expect(movementLabel({ movement_type: 'MOVE_IN', from_code: 'A' })).toBe('Déplacement')
   })
   it('ajoute un motif : l’explication reste exigée pour une perte', async () => {
     settings.saveReason.mockResolvedValue(undefined)
@@ -126,7 +126,7 @@ describe('sortir du stock', () => {
     await click('Sortir du stock…')
     const form = screen.getByRole('form', { name: 'Sortir du stock' })
     expect(within(form).queryByRole('option', { name: 'Péremption' })).not.toBeInTheDocument()
-    await userEvent.selectOptions(within(form).getByLabelText('Ce qui s’est passé'), 'Perte : Vol')
+    await userEvent.selectOptions(within(form).getByLabelText('Motif'), 'Perte : Vol')
     await userEvent.type(within(form).getByLabelText('Quantité (ramette)'), '2')
     await userEvent.click(within(form).getByRole('button', { name: 'Sortir du stock' }))
     expect(within(form).getByRole('alert')).toHaveTextContent('Expliquez')
@@ -170,6 +170,10 @@ describe('mouvements', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Remettre en stock' }))
     expect(within(form).getByRole('alert')).toHaveTextContent('état des articles')
     await userEvent.click(within(form).getByRole('checkbox'))
+    await userEvent.selectOptions(within(form).getByLabelText('Rapporté par'), 'Koffi')
+    await userEvent.click(within(form).getByRole('button', { name: 'Remettre en stock' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('ni demandé ni reçu')
+    await userEvent.selectOptions(within(form).getByLabelText('Rapporté par'), 'Awa')
     await userEvent.click(within(form).getByRole('button', { name: 'Remettre en stock' }))
     await waitFor(() => expect(store.recordReturn.mock.calls[0]?.[0]).toMatchObject({ movementId: 'mv9', quantity: 6, returnedBy: 'u-acc', reasonId: 'ret', locationId: null }))
   })

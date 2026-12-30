@@ -112,7 +112,7 @@ export async function recordExit(input: { lotId: string; type: ExitType; quantit
 export async function listMovements(filter: JournalFilter, offset: number): Promise<JournalRow[]> {
   const { data, error } = await getSupabase().rpc('store_movement_list', {
     p_facility_id: filter.facilityId, p_types: filter.types.length ? filter.types : undefined, p_reason_id: opt(filter.reasonId), p_search: opt(filter.search),
-    p_from: opt(filter.from), p_to: opt(filter.to), p_offset: offset, p_limit: JOURNAL_PAGE,
+    p_from: opt(filter.from), p_to: opt(filter.to), p_offset: offset, p_limit: JOURNAL_PAGE, p_item_id: opt(filter.itemId),
   })
   if (error) throw toServiceError(error)
   return data

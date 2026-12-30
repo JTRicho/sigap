@@ -19158,8 +19158,8 @@ isOneToOne: false
             }[]
                            },
 "store_movement_list":
-{ Args: { "p_facility_id": string,"p_from"?: string,"p_limit"?: number,"p_offset"?: number,"p_reason_id"?: string,"p_search"?: string,"p_to"?: string,"p_types"?: (string)[] }; Returns: {
-              "batch_number": string,"corrected": boolean,"document_number": string,"from_code": string,"handover_id": string,"id": string,"item_id": string,"item_name": string,"location_code": string,"movement_type": string,"performed_at": string,"performed_by_name": string,"quantity": number,"reason": string,"reason_label": string,"returned_by_name": string,"service_name": string,"unit_label": string,"value": number
+{ Args: { "p_facility_id": string,"p_from"?: string,"p_item_id"?: string,"p_limit"?: number,"p_offset"?: number,"p_reason_id"?: string,"p_search"?: string,"p_to"?: string,"p_types"?: (string)[] }; Returns: {
+              "batch_number": string,"corrected": boolean,"document_number": string,"from_code": string,"handover_id": string,"id": string,"item_id": string,"item_name": string,"location_code": string,"movement_type": string,"performed_at": string,"performed_by_name": string,"quantity": number,"reason": string,"reason_label": string,"returned_by_name": string,"service_name": string,"supplier_name": string,"unit_label": string,"value": number
             }[]
                            },
 "store_purchase_needs":
@@ -19174,7 +19174,7 @@ isOneToOne: false
                            },
 "store_returnable":
 { Args: { "p_facility_id": string }; Returns: {
-              "batch_number": string,"expiry_date": string,"handed_at": string,"handover_number": string,"item_id": string,"item_name": string,"location_id": string,"lot_state": string,"movement_id": string,"quantity": number,"quantity_returned": number,"received_by": string,"received_by_name": string,"request_id": string,"service_id": string,"service_name": string,"unit_label": string
+              "batch_number": string,"expiry_date": string,"handed_at": string,"handover_number": string,"item_id": string,"item_name": string,"location_id": string,"lot_state": string,"movement_id": string,"quantity": number,"quantity_returned": number,"received_by": string,"received_by_name": string,"request_id": string,"requested_by": string,"service_id": string,"service_name": string,"unit_label": string
             }[]
                            },
 "store_settings_history":

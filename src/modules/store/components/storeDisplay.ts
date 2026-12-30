@@ -1,5 +1,5 @@
 import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
-import { isExit, REASON_TYPES, withType } from './reasons'
+import { REASON_TYPES } from './reasons'
 import { equivalenceText } from './units'
 import type { AlertKey, CategoryRow, HistoryValue, HoldType, LotState, LotTracking, StockRow } from '../types'
 
@@ -52,11 +52,9 @@ export const MOVEMENT_LABELS: Record<string, string> = {
   MOVE_IN: 'Rangement',
 }
 
-/** Ce que dit un mouvement : son type, et son motif quand il précise. Sans motif : enregistré avant les motifs, ou annulation. */
-export function movementLabel(m: { movement_type: string; from_code: string | null; reason_label: string | null }): string {
-  const type = m.movement_type === 'MOVE_IN' && m.from_code ? 'Déplacement' : MOVEMENT_LABELS[m.movement_type] ?? m.movement_type
-  if (!m.reason_label) return type
-  return isExit(m.movement_type) || m.movement_type === 'RECEIPT' || m.movement_type === 'RETURN' ? withType(type, m.reason_label) : m.reason_label
+/** Type d'un mouvement ; le motif se lit en dessous. */
+export function movementLabel(m: { movement_type: string; from_code: string | null }): string {
+  return m.movement_type === 'MOVE_IN' && m.from_code ? 'Déplacement' : MOVEMENT_LABELS[m.movement_type] ?? m.movement_type
 }
 
 /** Une remise, une perte ou une entrée notées par erreur s'annulent dans ce délai. */

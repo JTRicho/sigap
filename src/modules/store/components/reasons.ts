@@ -18,7 +18,7 @@ export const REASON_TYPES: ReasonTypeInfo[] = [
   { type: 'RETURN', group: 'Entrées', label: 'Retour d’un service' },
   { type: 'ISSUE_SERVICE', group: 'Sorties', label: 'Remise à un service', automatic: true },
   { type: 'TRANSFER_PHARMACY', group: 'Sorties', label: 'Envoi à la pharmacie', automatic: true },
-  { type: 'INTERNAL_USE', group: 'Sorties', label: 'Consommation interne' },
+  { type: 'INTERNAL_USE', group: 'Sorties', label: 'Consommation interne', sensitive: true },
   { type: 'LOSS', group: 'Sorties', label: 'Perte', sensitive: true },
   { type: 'DAMAGE', group: 'Sorties', label: 'Détérioration', sensitive: true },
   { type: 'EXPIRY', group: 'Sorties', label: 'Péremption' },
@@ -37,11 +37,20 @@ export const typeInfo = (type: ReasonType) => REASON_TYPES.find((t) => t.type ==
 const EXITS: ExitType[] = ['INTERNAL_USE', 'LOSS', 'DAMAGE', 'EXPIRY', 'DESTRUCTION', 'SUPPLIER_RETURN', 'OTHER_EXIT']
 export const isExit = (type: string): type is ExitType => (EXITS as string[]).includes(type)
 
+/** Le motif ne dit rien de plus que le type (la base écrit l'apostrophe droite). */
+export function sameName(name: string, label: string): boolean {
+  const key = (text: string) => fold(text).replace(/’/g, "'")
+  return key(name).startsWith(key(label))
+}
+
 /** « Perte : Vol » ; le nom seul quand il dit déjà le type. */
 export function withType(label: string, name: string): string {
-  // La base écrit l'apostrophe droite.
-  const key = (text: string) => fold(text).replace(/’/g, "'")
-  return key(name).startsWith(key(label)) ? name : `${label} : ${name}`
+  return sameName(name, label) ? name : `${label} : ${name}`
+}
+/** Ce qu'il faut écrire pour chaque sortie. */
+export const EXIT_HINTS: Record<ExitType, string> = {
+  INTERNAL_USE: 'ex. pour qui et pour quoi : nettoyage du magasin', LOSS: 'ex. introuvable au comptage du matin', DAMAGE: 'ex. carton mouillé', EXPIRY: 'ex. retiré du rayon',
+  DESTRUCTION: 'ex. comment, et devant qui', SUPPLIER_RETURN: 'ex. rappel du fabricant, articles défectueux', OTHER_EXIT: 'ex. qui l’a autorisée, et à qui va l’article',
 }
 export const reasonOption = (r: ReasonRow) => ({ value: r.id, label: withType(typeInfo(r.movement_type)?.label ?? '', r.name) })
 

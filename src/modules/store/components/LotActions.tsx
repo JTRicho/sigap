@@ -10,16 +10,16 @@ import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
 import { useCorrectLot, useRecordExit } from '../hooks/useStore'
 import { useReasons } from '../hooks/useStoreSettings'
-import type { Counted, Lot, LotStateRow, PlaceRow } from '../types'
+import type { Counted, Lot, LotStateRow, PlaceRow, StockRow } from '../types'
 import { HoldActions } from './HoldActions'
 import { MoveForm, PlaceSelect } from './ItemPlaces'
 import { PLACE_GONE, placeKey, placeOf } from './locations'
-import { exitReasons, isExit, reasonOption } from './reasons'
+import { EXIT_HINTS, exitReasons, isExit, reasonOption } from './reasons'
 import { CountedTotal, UnitSelect } from './UnitSelect'
 import { unitIssue } from './units'
 
 /** Ce qui quitte le magasin sans être remis à personne : le motif choisi dit le type de sortie. */
-function ExitForm({ lot, state, unit, units, places, onDone }: { lot: Lot; state: LotStateRow | undefined; unit: string; units: Counted[]; places: PlaceRow[]; onDone: () => void }) {
+function ExitForm({ row, lot, state, unit, units, places, onDone }: { row: StockRow | undefined; lot: Lot; state: LotStateRow | undefined; unit: string; units: Counted[]; places: PlaceRow[]; onDone: () => void }) {
   const record = useRecordExit()
   const reasons = useReasons()
   const expired = lot.expiry_date !== null && lot.expiry_date < todayIso()
@@ -37,28 +37,33 @@ function ExitForm({ lot, state, unit, units, places, onDone }: { lot: Lot; state
   const [requestId, setRequestId] = useState(() => crypto.randomUUID())
   const [error, setError] = useState<string | null>(null)
   const busy = record.isPending
+  // Ce qui est promis aux demandes en cours.
+  const taken = (parseWhole(quantity) ?? 0) * (counted?.units ?? 1)
+  const short = row && (type === 'INTERNAL_USE' || type === 'OTHER_EXIT') && row.quantity_reserved > 0 && taken > row.quantity_available ? row.quantity_reserved : 0
   const message = error ?? record.error?.message
   return (
     <form noValidate aria-label="Sortir du stock" className="max-w-3xl space-y-3 rounded-sm border border-slate-300 p-3" onSubmit={(e) => {
       e.preventDefault()
       if (busy) return
       const n = (parseWhole(quantity) ?? 0) * (counted?.units ?? 1)
-      const problem = unitIssue(counted, units) ?? (!place ? PLACE_GONE : !type ? 'Choisissez ce qui s’est passé.'
+      const problem = unitIssue(counted, units) ?? (!place ? PLACE_GONE : !type ? 'Choisissez le motif.'
         : !n || n > here ? `Quantité : de 1 à ${formatQty(here, unit)}.`
           : why?.requires_note && !reason.trim() ? 'Expliquez ce qui s’est passé.' : null)
       setError(problem)
       if (!problem && place && type && n) record.mutate({ lotId: lot.id, type, quantity: n, reasonId: why?.id ?? null, reason, requestId, locationId: place.location_id }, { onSuccess: onDone, onError: (e) => { if (e instanceof ServiceError && e.code !== null) setRequestId(crypto.randomUUID()) } })
     }}>
-      <p className="text-sm">Cette quantité sort définitivement du stock.</p>
+      <p className="text-sm">Cette quantité sort du stock. Une erreur s’annule pendant 7 jours.</p>
       <div className="grid gap-3 sm:grid-cols-4">
-        <SelectField label="Ce qui s’est passé" className="sm:col-span-2" value={why?.id ?? ''} disabled={busy || !reasons.data} placeholder={reasons.isPending ? 'Chargement…' : '— choisir —'}
+        <SelectField label="Motif" className="sm:col-span-2" value={why?.id ?? ''} disabled={busy || !reasons.data} placeholder={reasons.isPending ? 'Chargement…' : '— choisir —'}
           options={choices.map(reasonOption)} onChange={(e) => setPicked(e.target.value)} />
         <UnitSelect units={units} stockUnit={unit} value={counted} disabled={busy} onChange={(u) => { setCounted(u); setQuantity('') }} />
         <TextField label={`Quantité (${counted?.unit ?? unit})`} inputMode="numeric" value={quantity} disabled={busy} onChange={(e) => setQuantity(numberInput(e.target.value))} />
         <TextField label={why && !why.requires_note ? 'Explication (facult.)' : 'Explication'} className="sm:col-span-2" value={reason} maxLength={300} disabled={busy}
-          placeholder="ex. carton mouillé" onChange={(e) => setReason(e.target.value)} />
+          placeholder={type ? EXIT_HINTS[type] : ''} onChange={(e) => setReason(e.target.value)} />
         {(places.length > 1 || !place) && <PlaceSelect label="Pris à" places={places} unit={unit} value={from} disabled={busy} onChange={setFrom} />}
       </div>
+      {short > 0 && <p role="status" className="text-sm text-amber-900">Des demandes en cours attendent {formatQty(short, unit)} de cet article : après cette sortie, il n’en restera pas assez pour les servir.</p>}
+      {type === 'SUPPLIER_RETURN' && <p className="text-sm text-slate-700">La commande et la facture ne changent pas : prévenez le responsable des achats, pour un avoir ou un remplacement.</p>}
       {why?.description && <p className="text-sm text-slate-700">{why.description}</p>}
       <CountedTotal counted={counted} quantity={quantity} stockUnit={unit} />
       {reasons.isError && <ErrorText>{reasons.error.message}</ErrorText>}
@@ -104,11 +109,11 @@ function CorrectForm({ lot, onDone }: { lot: Lot; onDone: () => void }) {
   )
 }
 
-export function LotActions({ lot, state, unit, units, places, homeId }: { lot: Lot; state: LotStateRow | undefined; unit: string; units: Counted[]; places: PlaceRow[]; homeId: string }) {
+export function LotActions({ row, lot, state, unit, units, places, homeId }: { row: StockRow | undefined; lot: Lot; state: LotStateRow | undefined; unit: string; units: Counted[]; places: PlaceRow[]; homeId: string }) {
   const [open, setOpen] = useState<'move' | 'exit' | 'hold' | 'correct' | null>(null)
   const close = () => setOpen(null)
   if (open === 'move') return <MoveForm lot={lot} unit={unit} units={units} places={places} homeId={homeId} onDone={close} />
-  if (open === 'exit') return <ExitForm lot={lot} state={state} unit={unit} units={units} places={places} onDone={close} />
+  if (open === 'exit') return <ExitForm row={row} lot={lot} state={state} unit={unit} units={units} places={places} onDone={close} />
   if (open === 'correct') return <CorrectForm lot={lot} onDone={close} />
   return (
     <div className="flex flex-wrap gap-2">

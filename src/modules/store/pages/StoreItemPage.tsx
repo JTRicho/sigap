@@ -11,9 +11,9 @@ import { homePlace } from '../components/locations'
 import { RuleForm } from '../components/RuleForm'
 import { ItemPlan } from '../components/ItemPlaces'
 import { LotActions } from '../components/LotActions'
-import { CancelMovement, PlaceLine } from '../components/Movements'
+import { CancelMovement, MovementText, PlaceLine } from '../components/Movements'
 import { Info, StorePage } from '../components/Parts'
-import { categoryPath, HOLDS, LOT_STATES, movementLabel, orderLevel, restockText, TRACKING } from '../components/storeDisplay'
+import { categoryPath, HOLDS, LOT_STATES, orderLevel, restockText, TRACKING } from '../components/storeDisplay'
 import { useItem, useStock } from '../hooks/useStore'
 import { countable, unitText } from '../components/units'
 import { useCategories, useItemPlaces, useItemSheet, useLocations, useLotStates } from '../hooks/useStoreSettings'
@@ -149,7 +149,7 @@ export function StoreItemPage() {
                           {l.correction_reason && <div className="text-xs text-slate-700">Lot corrigé : {l.correction_reason}</div>}
                           {state?.hold_reason && <div className="text-xs text-slate-700">{HOLDS[state.hold_type ?? 'BLOCKED']} depuis le {formatDayTime(state.held_at ?? '')} : {state.hold_label && `${state.hold_label}, `}{state.hold_reason} ({state.held_by_name})</div>}
                         </div>
-                        {canManage && <LotActions lot={l} state={state} unit={item.unit_label} units={countable(sheet.data?.units)} places={here} homeId={homePlace(itemId, stock.data, locations.data)} />}
+                        {canManage && <LotActions row={row} lot={l} state={state} unit={item.unit_label} units={countable(sheet.data?.units)} places={here} homeId={homePlace(itemId, stock.data, locations.data)} />}
                       </li>
                     )
                   })}
@@ -159,7 +159,7 @@ export function StoreItemPage() {
 
             <section aria-labelledby="mouvements" className="space-y-2">
               <h2 id="mouvements" className="font-semibold text-(--mod)">Derniers mouvements</h2>
-              <p className="text-sm"><Link className="text-(--mod) underline" to={`/magasin/mouvements?article=${encodeURIComponent(item.name)}`}>Voir tous ses mouvements</Link></p>
+              <p className="text-sm"><Link className="text-(--mod) underline" to={`/magasin/mouvements?article=${item.id}`}>Voir tous ses mouvements</Link></p>
               {detail.data.movements.length === 0 ? <p className="text-sm text-slate-600">Aucun mouvement.</p> : (
                 <table className="w-full text-left text-sm">
                   <thead><tr className="border-b border-slate-200 text-slate-600">
@@ -170,9 +170,9 @@ export function StoreItemPage() {
                       <tr key={m.id} className="border-b border-slate-100 align-top">
                         <td className={TD}>{formatDayTime(m.performed_at)}</td>
                         <td className={TD}>
-                          {movementLabel(m)}{m.batch_number && `, lot ${m.batch_number}`}
+                          <MovementText movement={m} />
+                          {m.batch_number && <div className="text-xs text-slate-600">lot {m.batch_number}</div>}
                           <PlaceLine movement={m} />
-                          {m.reason && <div className="text-xs text-slate-600">{m.reason}</div>}
                           {m.corrected ? <Badge tone="slate">Annulé ou corrigé</Badge>
                             : canManage && <CancelMovement movement={m} now={now} />}
                         </td>

@@ -81,7 +81,7 @@ function ReasonLine({ row: r, editable, onEdit }: { row: ReasonRow; editable: bo
             <div className="flex gap-2">
               <Button variant="outline" icon="edit" aria-label={`Modifier ${r.name}, ${info?.label}`} onClick={onEdit}>{info?.automatic ? 'Renommer' : 'Modifier'}</Button>
               {!r.is_active ? <Button variant="outline" aria-label={`Réactiver ${r.name}, ${info?.label}`} disabled={setActive.isPending} onClick={() => { change(true, '').catch(() => undefined) }}>Réactiver</Button>
-                : !r.is_default && <Button variant="outline" aria-label={`Désactiver ${r.name}, ${info?.label}`} onClick={() => { setActive.reset(); setClosing(true) }}>Désactiver…</Button>}
+                : r.is_default ? !info?.automatic && <span className="self-center text-xs text-slate-600">Pour le désactiver, proposez-en d’abord un autre en premier.</span> : <Button variant="outline" aria-label={`Désactiver ${r.name}, ${info?.label}`} onClick={() => { setActive.reset(); setClosing(true) }}>Désactiver…</Button>}
             </div>
           )}
           {!closing && setActive.error && <ErrorText>{setActive.error.message}</ErrorText>}
@@ -136,7 +136,7 @@ export function StoreReasonsPage() {
     <SettingsPage title="motifs des mouvements">
       <div className="space-y-5">
         <p className="max-w-4xl text-sm text-slate-700">
-          Chaque mouvement du magasin porte un motif. Les livraisons, les remises, les envois et le rangement prennent le leur d’eux-mêmes. Pour une perte, une détérioration, une destruction, un retour au fournisseur, une autre sortie ou un blocage, une explication est toujours exigée. Les motifs de correction viendront avec les inventaires.
+          Chaque mouvement du magasin porte un motif. Les livraisons, les remises, les envois et le rangement prennent le leur d’eux-mêmes. Une explication est toujours exigée pour ce qui sort sans être remis à un service (sauf un lot périmé), et pour un blocage ou une quarantaine. Les motifs de correction viendront avec les inventaires.
         </p>
         <Loaded query={reasons}>{(rows) => <ReasonList reasons={rows} editable={editable} />}</Loaded>
       </div>

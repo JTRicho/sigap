@@ -10,11 +10,11 @@ import { Badge } from '@/modules/pharmacy/components/Parts'
 import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { addDays } from '@/modules/purchasing/components/purchasingChecks'
-import { CancelMovement, PlaceLine } from '../components/Movements'
+import { CancelMovement, MovementText, PlaceLine } from '../components/Movements'
 import { StorePage } from '../components/Parts'
 import { reasonOption, typeInfo } from '../components/reasons'
-import { MOVEMENT_LABELS, movementLabel } from '../components/storeDisplay'
-import { useMovements } from '../hooks/useStore'
+import { MOVEMENT_LABELS } from '../components/storeDisplay'
+import { useMovements, useStock } from '../hooks/useStore'
 import { useReasons } from '../hooks/useStoreSettings'
 
 /** Filtre « Mouvement » : chaque choix prend aussi les annulations qui lui répondent. */
@@ -33,13 +33,15 @@ export function StoreMovementsPage() {
   const navigate = useNavigate()
   const canManage = useCan('store.manage_stock')
   const reasons = useReasons()
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
+  const itemId = params.get('article') ?? ''
+  const stock = useStock(user?.facilityId ?? '', itemId !== '')
   const [today] = useState(() => todayIso())
   const [now] = useState(() => Date.now())
-  const [filter, setFilter] = useState(() => ({ kind: '', reasonId: '', search: params.get('article') ?? '', from: addDays(today, params.has('article') ? -365 : -30), to: today }))
+  const [filter, setFilter] = useState(() => ({ kind: '', reasonId: '', search: '', from: itemId ? '' : addDays(today, -30), to: itemId ? '' : today }))
   const [applied, setApplied] = useState(filter)
   const list = useMovements({
-    facilityId: user?.facilityId ?? '', types: KINDS.find((k) => k.value === applied.kind)?.types ?? [], reasonId: applied.reasonId, search: applied.search.trim(), from: applied.from, to: applied.to,
+    facilityId: user?.facilityId ?? '', types: KINDS.find((k) => k.value === applied.kind)?.types ?? [], reasonId: applied.reasonId, itemId, search: applied.search.trim(), from: applied.from, to: applied.to,
   })
   const rows = list.data?.pages.flat() ?? []
   const set = (patch: Partial<typeof filter>) => setFilter((old) => ({ ...old, ...patch }))
@@ -53,14 +55,18 @@ export function StoreMovementsPage() {
           <SelectField label="Mouvement" className="w-56" value={filter.kind} placeholder="Tous" options={KINDS} onChange={(e) => set({ kind: e.target.value })} />
           <SelectField label="Motif" className="w-64" value={filter.reasonId} placeholder="Tous"
             options={choices.map(reasonOption).sort((a, b) => a.label.localeCompare(b.label, 'fr'))} onChange={(e) => set({ reasonId: e.target.value })} />
-          <TextField label="Du" type="date" required value={filter.from} max={filter.to} onChange={(e) => set({ from: e.target.value })} />
-          <TextField label="Au" type="date" required value={filter.to} min={filter.from} max={today} onChange={(e) => set({ to: e.target.value })} />
-          <TextField label="Rechercher" type="search" className="min-w-60 flex-1" value={filter.search} maxLength={100} placeholder="article, lot, service ou n° de bon" onChange={(e) => set({ search: e.target.value })} />
+          <TextField label="Du" type="date" value={filter.from} max={filter.to || today} onChange={(e) => set({ from: e.target.value })} />
+          <TextField label="Au" type="date" value={filter.to} min={filter.from} max={today} onChange={(e) => set({ to: e.target.value })} />
+          <TextField label="Rechercher" type="search" className="min-w-60 flex-1" value={filter.search} maxLength={100} placeholder="article, lot, service, fournisseur ou n°" onChange={(e) => set({ search: e.target.value })} />
           <Button type="submit" variant="module">Afficher</Button>
         </form>
+        {itemId && (
+          <p className="text-sm">Article : <strong>{stock.data?.find((s) => s.item_id === itemId)?.name ?? '…'}</strong>{' '}
+            <button type="button" className="text-(--mod) underline" onClick={() => setParams({}, { replace: true })}>Voir tous les articles</button></p>
+        )}
         {reasons.isError && <ErrorText>La liste des motifs ne s’affiche pas : {reasons.error.message}</ErrorText>}
         {list.isPending ? <p className="text-slate-600">Chargement…</p>
-          : rows.length === 0 ? !list.error && <p className="text-slate-700">Aucun mouvement ne correspond sur cette période.</p> : (
+          : rows.length === 0 ? !list.error && <p className="text-slate-700">Aucun mouvement ne correspond.</p> : (
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 text-slate-600"><tr>
                 <th className="py-2 pr-3 font-medium">Date</th><th className="py-2 pr-3 font-medium">Article</th><th className="py-2 pr-3 font-medium">Mouvement</th>
@@ -72,11 +78,10 @@ export function StoreMovementsPage() {
                     <td className="py-2 pr-3 whitespace-nowrap">{formatFullDayTime(m.performed_at)}</td>
                     <td className="py-2 pr-3"><Link className="font-medium text-(--mod) underline" to={`/magasin/articles/${m.item_id}`}>{m.item_name}</Link>{m.batch_number && <div className="text-xs text-slate-600">lot {m.batch_number}</div>}</td>
                     <td className="py-2 pr-3">
-                      {movementLabel(m)}
-                      {(m.service_name || m.document_number) && <div className="text-xs text-slate-600">{[m.service_name, m.document_number].filter(Boolean).join(' · ')}</div>}
+                      <MovementText movement={m} />
+                      {(m.service_name || m.document_number) && <div className="text-xs text-slate-600">{[m.service_name ?? m.supplier_name, m.document_number].filter(Boolean).join(' · ')}</div>}
                       {m.returned_by_name && <div className="text-xs text-slate-600">rapporté par {m.returned_by_name}</div>}
                       <PlaceLine movement={m} />
-                      {m.reason && <div className="text-xs text-slate-700">{m.reason}</div>}
                       {m.corrected ? <Badge tone="slate">Annulé ou corrigé</Badge> : canManage && <CancelMovement movement={m} now={now} />}
                     </td>
                     <td className="py-2 pr-3 text-right whitespace-nowrap tabular-nums">{m.movement_type === 'MOVE_IN' ? formatQty(m.quantity, m.unit_label) : `${m.quantity > 0 ? '+' : '−'}${formatQty(Math.abs(m.quantity), m.unit_label)}`}</td>

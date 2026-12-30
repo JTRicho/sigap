@@ -61,7 +61,7 @@ function Handovers({ handovers, pharmacy, canIssue }: { handovers: Handover[]; p
               ))}
             </ul>
             {canIssue && withinCancelDays(h.handed_at, now) && h.status === (pharmacy ? 'IN_TRANSIT' : 'RECEIVED') && !h.lines.some((l) => l.quantity_returned > 0) && <div className="mt-2"><CancelHandover handover={h} pharmacy={pharmacy} /></div>}
-            {canReturn && !pharmacy && h.status === 'RECEIVED' && h.lines.some((l) => l.quantity_returned < l.quantity) && (
+            {canReturn && !pharmacy && now - new Date(h.handed_at).getTime() < 365 * 86_400_000 && h.status === 'RECEIVED' && h.lines.some((l) => l.quantity_returned < l.quantity) && (
               <p className="mt-2"><Link className="text-(--mod) underline" to={`/magasin/mouvements/retour?remise=${encodeURIComponent(h.handover_number)}`}>Noter un retour…</Link></p>
             )}
           </li>

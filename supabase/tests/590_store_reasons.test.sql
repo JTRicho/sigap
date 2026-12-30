@@ -130,7 +130,8 @@ select lives_ok($$select public.record_store_exit(pg_temp.lot('G1'), 'LOSS', 2, 
 select is(pg_temp.last('LOSS') ->> 'reason_label', 'Vol', 'avec le motif proposé en premier');
 select public.save_store_reason(pg_temp.why('LOSS', 'Vol'), 'LOSS', 'Vol constaté', null, true, true, pg_temp.at(pg_temp.why('LOSS', 'Vol')));
 select is(pg_temp.last('LOSS') ->> 'reason_label', 'Vol', 'renommer ne change pas l''ancien mouvement');
-select lives_ok($$select public.record_store_exit(pg_temp.lot('G1'), 'INTERNAL_USE', 5)$$, 'consommation interne, sans explication');
+select throws_ok($$select public.record_store_exit(pg_temp.lot('G1'), 'INTERNAL_USE', 5)$$, '22023', null, 'consommation interne : pour qui, pour quoi');
+select lives_ok($$select public.record_store_exit(pg_temp.lot('G1'), 'INTERNAL_USE', 5, 'Nettoyage du magasin')$$, 'consommation interne');
 select is((select x.quantity_issued::int from public.store_stock(pg_temp.fac()) x where x.item_id = pg_temp.it('Essai gants')), 5, 'comptée dans la consommation');
 select throws_ok($$select public.record_store_exit(pg_temp.lot('G1'), 'EXPIRY', 1)$$, '22023', null, 'lot pas périmé');
 select throws_ok($$select public.record_store_exit(pg_temp.lot('G1'), 'OTHER_EXIT', 1)$$, '22023', null, 'autre sortie sans explication');
@@ -145,7 +146,7 @@ select throws_ok($$select public.record_store_exit(pg_temp.lot('S1'), 'OTHER_EXI
 select throws_ok($$select public.hold_store_lot(pg_temp.lot('G1'), 'BLOCKED', 'x', p_reason_id => pg_temp.why('QUARANTINE', 'Contrôle en cours'))$$, '22023', null, 'motif d''un autre type');
 select is((public.hold_store_lot(pg_temp.lot('G1'), 'BLOCKED', 'Courrier du fabricant', p_reason_id => pg_temp.why('BLOCKED', 'Rappel de lot'))).reason_label::text, 'Rappel de lot', 'bloqué, motif recopié');
 select is((select hold_label::text from public.store_lot_states(pg_temp.fac()) where lot_id = pg_temp.lot('G1')), 'Rappel de lot', 'motif visible sur le lot');
-select throws_ok($$select public.record_store_exit(pg_temp.lot('G1'), 'INTERNAL_USE', 1)$$, '22023', null, 'un lot bloqué ne se consomme pas');
+select throws_ok($$select public.record_store_exit(pg_temp.lot('G1'), 'INTERNAL_USE', 1, 'x')$$, '22023', 'Ce lot est en quarantaine, bloqué, rappelé ou périmé : il ne peut pas sortir pour être utilisé.', 'un lot bloqué ne se consomme pas');
 select throws_ok($$select public.record_store_exit(pg_temp.lot('G1'), 'OTHER_EXIT', 1, 'x')$$, '22023', null, 'ni ne sort autrement');
 select lives_ok($$select public.record_store_exit(pg_temp.lot('G1'), 'SUPPLIER_RETURN', 3, 'Rappel', p_reason_id => pg_temp.why('SUPPLIER_RETURN', 'Rappel de lot'))$$, 'rendu au fournisseur');
 select lives_ok($$select public.record_store_exit(pg_temp.lot('G1'), 'DESTRUCTION', 95, 'PV 12')$$, 'détruit');
@@ -188,9 +189,10 @@ select throws_ok($$select public.record_store_return(id, 0, pg_temp.uid(3)) from
 select throws_ok($$select public.record_store_return(id, 1, null) from iss$$, '22023', 'Indiquez la personne du service qui rapporte les articles.', 'rapporté par quelqu''un');
 select throws_ok($$select public.record_store_return(id, 1, pg_temp.uid(22)) from iss$$, '22023', null, 'pas par soi-même');
 select throws_ok($$select public.record_store_return(pg_temp.lid('RECEIPT'), 1, pg_temp.uid(3))$$, '22023', null, 'seulement une remise à un service');
-select lives_ok($$select public.record_store_return(id, 8, pg_temp.uid(3), p_location_id => (select a from loc), p_request_id => '00000000-0000-4000-8000-0000000fffff') from iss$$, 'retour de 8');
-select lives_ok($$select public.record_store_return(id, 8, pg_temp.uid(3), p_location_id => (select a from loc), p_request_id => '00000000-0000-4000-8000-0000000fffff') from iss$$, 'double clic : une seule fois');
-select throws_ok($$select public.record_store_return(id, 9, pg_temp.uid(3), p_location_id => (select a from loc), p_request_id => '00000000-0000-4000-8000-0000000fffff') from iss$$, '22023', null, 'même clé, autre quantité');
+select throws_ok($$select public.record_store_return(id, 1, pg_temp.uid(6)) from iss$$, '22023', null, 'rapporté par un collègue : il faut dire pourquoi');
+select lives_ok($$select public.record_store_return(id, 8, pg_temp.uid(3), p_request_id => '00000000-0000-4000-8000-0000000fffff') from iss$$, 'retour de 8, à ranger');
+select lives_ok($$select public.record_store_return(id, 8, pg_temp.uid(3), p_request_id => '00000000-0000-4000-8000-0000000fffff') from iss$$, 'double clic : une seule fois');
+select throws_ok($$select public.record_store_return(id, 9, pg_temp.uid(3), p_request_id => '00000000-0000-4000-8000-0000000fffff') from iss$$, '22023', null, 'même clé, autre quantité');
 select is(pg_temp.stock('Essai gants')::int, 28, 'revenu en stock');
 select is((select quantity_returned from public.store_handover_lines(pg_temp.v('H1')) limit 1), 8, 'visible sur la remise');
 select is((select x.quantity_issued::int from public.store_stock(pg_temp.fac()) x where x.item_id = pg_temp.it('Essai gants')), 12, 'déduit de la consommation');
@@ -207,11 +209,42 @@ select throws_ok($$select public.cancel_store_handover(pg_temp.v('H1'), 'x')$$, 
 select pg_temp.login('1022');
 select throws_ok($$select public.cancel_store_handover(pg_temp.v('H1'), 'x')$$, '22023', 'Des articles de cette remise sont déjà revenus au magasin : annulez d''abord leur retour.', 'remise en partie rendue');
 select throws_ok($$select public.cancel_store_return(pg_temp.lid('RETURN'), ' ')$$, '22023', null, 'annuler demande un motif');
-select lives_ok($$select public.cancel_store_return(pg_temp.lid('RETURN'), 'Erreur')$$, 'retour annulé');
+select lives_ok($$select public.move_store_lot(pg_temp.lot('G2'), null, a, 8) from loc$$, 'rangé depuis');
+select lives_ok($$select public.cancel_store_return(pg_temp.lid('RETURN'), 'Erreur')$$, 'retour annulé, là où le lot a été rangé');
 select throws_ok($$select public.cancel_store_return(pg_temp.lid('RETURN'), 'x')$$, '22023', 'Ce retour est déjà annulé.', 'une seule fois');
 select is(pg_temp.stock('Essai gants')::int, 20, 'ressorti');
 select lives_ok($$select public.cancel_store_handover(pg_temp.v('H1'), 'Erreur')$$, 'la remise peut alors s''annuler');
 select throws_ok($$select public.record_store_return(id, 1, pg_temp.uid(3)) from iss$$, '22023', null, 'remise annulée : rien à rendre');
+
+-- Seuls les retours de remises récentes diminuent la consommation ; qui a reçu ne note pas son propre retour.
+insert into t values ('R2', null) on conflict do nothing;
+select pg_temp.login('1003');
+update t set v = pg_temp.ask(jsonb_build_array(pg_temp.line('Essai gants', 10))) where k = 'R2';
+select pg_temp.login('1022');
+insert into t values ('H2', pg_temp.serve(pg_temp.v('R2'), 'Essai gants', 10, 3));
+reset role;
+create temp table iss2 as select pg_temp.lid('ISSUE_SERVICE') as id;
+grant select on iss2 to authenticated;
+insert into public.user_roles (user_id, role_id, facility_id) select pg_temp.uid(3), r.role_id, r.facility_id from public.user_roles r where r.user_id = pg_temp.uid(22);
+set local role authenticated;
+select pg_temp.login('1003');
+select throws_ok($$select public.record_store_return(id, 1, pg_temp.uid(6), null, 'x') from iss2$$, '42501', null, 'celui qui a reçu ne note pas le retour');
+select pg_temp.login('1022');
+select lives_ok($$select public.record_store_return(id, 2, pg_temp.uid(3)) from iss2$$, 'un autre le note');
+select pg_temp.login('1003');
+select throws_ok($$select public.cancel_store_return(pg_temp.lid('RETURN'), 'x')$$, '42501', null, 'ni n''annule le retour');
+select pg_temp.login('1022');
+select public.record_store_exit((select l.lot_id from public.store_lot_states(pg_temp.fac()) l where l.item_id = pg_temp.it('Essai gants')), 'INTERNAL_USE', 5, 'Ménage', p_location_id => (select c from loc));
+select is((select x.quantity_issued::int from public.store_stock(pg_temp.fac()) x where x.item_id = pg_temp.it('Essai gants')), 13, 'déduit d''une remise récente');
+reset role;
+alter table public.store_movements disable trigger user;
+update public.store_movements set performed_at = now() - interval '120 days' where id = (select id from iss2);
+select is((select x.qty from (select x.quantity_issued::int as qty from public.store_stock(pg_temp.fac()) x where x.item_id = pg_temp.it('Essai gants')) x), 5, 'le retour d''une vieille remise ne diminue rien');
+update public.store_movements set performed_at = now() - interval '400 days' where id = (select id from iss2);
+alter table public.store_movements enable trigger user;
+set local role authenticated;
+select pg_temp.login('1022');
+select throws_ok($$select public.record_store_return(id, 1, pg_temp.uid(3)) from iss2$$, '22023', null, 'remise de plus d''un an');
 
 -- Journal --------------------------------------------------------------------------------------
 select is((select count(*)::int from public.store_movement_list(pg_temp.fac(), array['LOSS'], null, 'essai gants')), 1, 'par type et recherche');
@@ -219,8 +252,10 @@ select is((select count(*)::int from public.store_movement_list(pg_temp.fac(), n
 select is((select count(*)::int from public.store_movement_list(pg_temp.fac(), null, null, 'essai gants', (app.org_today('00000000-0000-4000-8000-000000000001') + 1)::date) ), 0, 'par période')
   where has_function_privilege('app.org_today(uuid)', 'execute');
 select is((select count(*)::int from public.store_movement_list(pg_temp.fac(), p_limit => 3)), 3, 'par pages');
-select is((select returned_by_name is not null and service_name is not null from public.store_movement_list(pg_temp.fac(), array['RETURN'])), true, 'un retour dit qui et quel service');
-select ok((select corrected from public.store_movement_list(pg_temp.fac(), array['RETURN'])), 'et qu''il est annulé');
+select is((select count(distinct item_id)::int from public.store_movement_list(pg_temp.fac(), p_item_id => pg_temp.it('Essai gants'))), 1, 'par article');
+select ok((select bool_and(supplier_name is not null and document_number like 'BEM%') from public.store_movement_list(pg_temp.fac(), array['SUPPLIER_RETURN'])), 'un retour au fournisseur dit lequel, et l''entrée d''origine');
+select is((select returned_by_name is not null and service_name is not null from public.store_movement_list(pg_temp.fac(), array['RETURN'], p_limit => 1)), true, 'un retour dit qui et quel service');
+select ok((select bool_or(corrected) from public.store_movement_list(pg_temp.fac(), array['RETURN'])), 'et qu''il est annulé');
 
 reset role;
 select throws_ok($$delete from public.store_movement_reasons where name = 'Rappel de lot'$$, null, null, 'un motif ne s''efface pas');

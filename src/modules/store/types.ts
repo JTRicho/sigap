@@ -395,13 +395,14 @@ export interface ReasonInput {
   expectedUpdatedAt: string | null
 }
 
-type JournalNulls = 'performed_by_name' | 'reason_label' | 'reason' | 'value' | 'batch_number' | 'location_code' | 'from_code' | 'service_name' | 'document_number' | 'returned_by_name' | 'handover_id'
+type JournalNulls = 'performed_by_name' | 'reason_label' | 'reason' | 'value' | 'batch_number' | 'location_code' | 'from_code' | 'service_name' | 'document_number' | 'supplier_name' | 'returned_by_name' | 'handover_id'
 /** Un mouvement du journal ; un déplacement tient sur une ligne. */
 export type JournalRow = Nullable<Functions['store_movement_list']['Returns'][number], JournalNulls>
 export interface JournalFilter {
   facilityId: string
   types: string[]
   reasonId: string
+  itemId: string
   search: string
   from: string
   to: string
