@@ -55,10 +55,10 @@ export function branch(locations: LocationRow[], id: string): LocationRow[] {
 
 export const locationLabel = (l: Pick<LocationRow, 'full_code' | 'name'>) => `${l.full_code} · ${l.name}`
 
-/** Emplacement principal d'un article, s'il est encore en service. */
-export function primaryPlace(itemId: string | null, stock: Pick<StockRow, 'item_id' | 'location_code'>[] | undefined, locations: LocationRow[] | undefined): string {
-  const code = stock?.find((s) => s.item_id === itemId)?.location_code
-  return (code && locations?.find((l) => l.full_code === code && l.is_active)?.id) || ''
+/** Où ranger un article : son emplacement principal, sinon celui de sa catégorie, s'il est encore en service. */
+export function homePlace(itemId: string | null, stock: Pick<StockRow, 'item_id' | 'home_location_id'>[] | undefined, locations: LocationRow[] | undefined): string {
+  const id = stock?.find((s) => s.item_id === itemId)?.home_location_id
+  return (id && locations?.find((l) => l.id === id && l.is_active)?.id) || ''
 }
 
 /** Où prendre une quantité, dans l'ordre où la base fera sortir les lots. */

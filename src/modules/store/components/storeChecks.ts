@@ -1,17 +1,46 @@
 import { parseExpiry } from '@/modules/pharmacy/components/pharmacyChecks'
 import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { parseWhole } from '@/modules/purchasing/components/purchasingChecks'
-import type { Counted, DeliveryItem, HandoverLine, ItemInput, Outcome, StoreRequestItemRow } from '../types'
+import type { Counted, DeliveryItem, HandoverLine, ItemInput, LotTracking, Outcome, StoreRequestItemRow } from '../types'
 
 // Ce que la base refuserait, dit avant l'envoi. Chaque contrôle rend le premier problème, ou null.
 
 export function checkLevels(critical: string, maximum: string): string | null {
   const c = parseWhole(critical)
-  if (c == null || c > 1_000_000) return 'Indiquez le seuil critique : un nombre entier, ou 0 si l’article n’est pas à surveiller.'
+  if (c == null || c > 1_000_000) return 'Indiquez le seuil critique : un nombre entier, ou 0 s’il n’y en a pas.'
   if (!maximum.trim()) return null
   const m = parseWhole(maximum)
   if (m == null || m > 1_000_000) return 'Stock maximum : un nombre entier, ou laissez vide.'
   return m > c ? null : 'Le stock maximum doit dépasser le seuil critique.'
+}
+
+export interface RuleDraft { watched: boolean; critical: string; safety: string; minimum: string; maximum: string; leadDays: string; reorder: string; reason: string }
+
+/** Critique ≤ sécurité ≤ minimum < maximum ; un champ vide ne compte pas. `wasWatched` : l'article était surveillé. */
+export function checkRule(v: RuleDraft, wasWatched: boolean): string | null {
+  const fields = [['Seuil critique', v.critical, 0], ['Stock de sécurité', v.safety, 1], ['Stock minimum', v.minimum, 1], ['Stock maximum', v.maximum, 1], ['Quantité à commander', v.reorder, 1]] as const
+  for (const [label, text, least] of fields) {
+    const n = parseWhole(text)
+    if (text.trim() && (n == null || n < least || n > 1_000_000)) return `${label} : un nombre entier${least ? ' à partir de 1' : ''}, ou laissez vide.`
+  }
+  const lead = parseWhole(v.leadDays)
+  if (v.leadDays.trim() && (lead == null || lead < 1 || lead > 365)) return 'Délai de livraison : de 1 à 365 jours, ou laissez vide.'
+  const [critical, safety, minimum, maximum] = [v.critical, v.safety, v.minimum, v.maximum].map((t) => parseWhole(t) ?? 0)
+  if (safety && safety < critical) return 'Le stock de sécurité ne peut pas être sous le seuil critique.'
+  if (minimum && minimum < Math.max(critical, safety)) return 'Le stock minimum ne peut pas être sous le seuil critique ni sous le stock de sécurité.'
+  if (maximum && maximum <= Math.max(critical, safety, minimum)) return 'Le stock maximum doit dépasser tous les autres seuils.'
+  if (wasWatched && !v.watched && !v.reason.trim()) return 'Indiquez pourquoi cet article n’est plus surveillé.'
+  return null
+}
+
+/** Numéro de lot et péremption, selon ce qui est réglé pour l'article. */
+function lotIssue(line: { batchNumber: string; expiry: string }, tracking: LotTracking, today: string, expired: string): string | null {
+  const batch = tracking !== 'NONE' && line.batchNumber.trim()
+  if (tracking === 'REQUIRED' && !batch) return 'indiquez le numéro de lot écrit sur la boîte.'
+  if (!batch && !line.expiry.trim()) return null
+  const expiry = parseExpiry(line.expiry)
+  if (!expiry) return 'indiquez la péremption, par exemple 03/2028.'
+  return expiry < today ? expired : null
 }
 
 export function checkItem(v: Pick<ItemInput, 'name' | 'categoryId' | 'unitLabel' | 'purchaseUnit' | 'withdrawn' | 'statusReason'>, perPack: string): string | null {
@@ -40,19 +69,14 @@ export interface ReceiptLineDraft {
 export interface ReceiptItem {
   item_id: string
   name: string
-  kind: string
+  lot_tracking: LotTracking
 }
 
 export function receiptLineIssue(line: ReceiptLineDraft, items: ReceiptItem[], today: string): string | null {
   const item = items.find((i) => i.item_id === line.itemId)
   if (!item) return 'choisissez l’article.'
-  if (item.kind === 'MEDICAL' && !line.batchNumber.trim()) return 'indiquez le numéro de lot écrit sur la boîte.'
-  // La péremption est facultative pour une fourniture (eau de Javel, piles, toner…).
-  if (item.kind === 'MEDICAL' || line.expiry.trim()) {
-    const expiry = parseExpiry(line.expiry)
-    if (!expiry) return 'indiquez la péremption, par exemple 03/2028.'
-    if (expiry < today) return 'cet article est périmé, il n’entre pas en stock.'
-  }
+  const lot = lotIssue(line, item.lot_tracking, today, 'cet article est périmé, il n’entre pas en stock.')
+  if (lot) return lot
   const quantity = parseWhole(line.quantity)
   if (!quantity) return 'indiquez la quantité reçue.'
   if (line.cost.trim() && parseWhole(line.cost) == null) return 'le coût est un nombre entier de FCFA.'
@@ -85,7 +109,7 @@ export function unitsText(units: number, item: Pick<DeliveryItem, 'units_per_uni
   return units % item.units_per_unit === 0 && !item.packaging_changed ? formatQty(units / item.units_per_unit, item.unit_label) : formatQty(units, item.stock_unit ?? 'unité')
 }
 
-export function deliveryLineIssue(line: DeliveryLineDraft, lines: DeliveryLineDraft[], item: DeliveryItem, health: boolean, today: string): string | null {
+export function deliveryLineIssue(line: DeliveryLineDraft, lines: DeliveryLineDraft[], item: DeliveryItem, today: string): string | null {
   const refusedOnly = !line.quantity.trim() && (parseWhole(line.rejected) ?? 0) > 0
   const units = refusedOnly ? 0 : deliveryUnits(line, item)
   if (units == null) return 'comptez ce qui est livré, et écrivez 0 si rien n’arrive.'
@@ -99,13 +123,7 @@ export function deliveryLineIssue(line: DeliveryLineDraft, lines: DeliveryLineDr
     return `${same.length > 1 ? 'tous lots ensemble, ' : ''}il reste ${unitsText(item.units_left, item)} à recevoir. Rendez ce qui est en trop. Des unités gratuites se notent à part, dans « Entrées », une fois la commande reçue, en ajoutant « gratuit » au numéro du bon de livraison.`
   }
   if (units === 0 || !item.store_item_id) return null
-  if (health && !line.batchNumber.trim()) return 'indiquez le numéro de lot écrit sur la boîte.'
-  if (health || line.expiry.trim()) {
-    const expiry = parseExpiry(line.expiry)
-    if (!expiry) return 'indiquez la péremption, par exemple 03/2028.'
-    if (expiry < today) return 'cet article est périmé : ne le recevez pas, notez-le comme refusé.'
-  }
-  return null
+  return lotIssue(line, item.lot_tracking ?? 'NONE', today, 'cet article est périmé : ne le recevez pas, notez-le comme refusé.')
 }
 
 export interface RequestLineDraft {

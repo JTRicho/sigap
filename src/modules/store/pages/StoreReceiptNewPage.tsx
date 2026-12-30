@@ -13,7 +13,8 @@ import { canDeliver, pluralUnit } from '@/modules/pharmacy/components/pharmacyDi
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { addDays, fold, numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
 import { LocationField } from '../components/LocationField'
-import { primaryPlace } from '../components/locations'
+import { LotFields, StorageNote } from '../components/LotFields'
+import { homePlace } from '../components/locations'
 import { StorePage } from '../components/Parts'
 import { receiptLineIssue, type ReceiptLineDraft } from '../components/storeChecks'
 import { CountedTotal, UnitSelect } from '../components/UnitSelect'
@@ -45,20 +46,13 @@ function LineFields({ line, items, locations, placeId, noHealth, onChange }: { l
           options={options.map((i) => ({ value: i.item_id, label: i.name }))}
           onChange={(e) => onChange({ itemId: e.target.value, counted: null, quantity: '', cost: '', batchNumber: '', expiry: '', locationId: undefined })} />
         {noHealth && q && options.length === 0 && <p className="text-sm text-slate-700 sm:col-span-6">{noHealth}</p>}
-        {item?.kind === 'GENERAL' && (
-          <TextField label="Péremption (facult.)" className="sm:col-span-2" value={line.expiry} maxLength={10} placeholder="ex. 03/2028" onChange={(e) => onChange({ expiry: e.target.value })} />
-        )}
-        {item?.kind === 'MEDICAL' && (
-          <>
-            <TextField label="N° de lot" className="sm:col-span-3" value={line.batchNumber} maxLength={50} onChange={(e) => onChange({ batchNumber: e.target.value })} />
-            <TextField label="Péremption" className="sm:col-span-3" value={line.expiry} maxLength={10} placeholder="ex. 03/2028" onChange={(e) => onChange({ expiry: e.target.value })} />
-          </>
-        )}
+        {item && <LotFields tracking={item.lot_tracking} batchNumber={line.batchNumber} expiry={line.expiry} onChange={onChange} />}
         {item && <UnitSelect className="sm:col-span-2" units={packs} stockUnit={item.unit_label} value={counted} onChange={(next) => onChange({ counted: next })} />}
         <TextField label={`Quantité (en ${pluralUnit(unit, 2)})`} className="sm:col-span-2" inputMode="numeric" value={line.quantity} onChange={(e) => onChange({ quantity: numberInput(e.target.value) })} />
         <TextField label={`Coût pour 1 ${unit} (FCFA, facult.)`} className="sm:col-span-2" inputMode="numeric" value={line.cost} onChange={(e) => onChange({ cost: numberInput(e.target.value) })} />
         {item && counted && <div className="sm:col-span-6"><CountedTotal counted={counted} quantity={line.quantity} stockUnit={item.unit_label} /></div>}
         {item && <LocationField label="Rangé à" className="sm:col-span-6" locations={locations} value={placeId} placeholder="à ranger plus tard" onChange={(id) => onChange({ locationId: id })} />}
+        {item?.storage_instructions && <StorageNote text={item.storage_instructions} />}
       </div>
     </div>
   )
@@ -73,7 +67,7 @@ export function StoreReceiptNewPage() {
   const suppliers = useSuppliers(facilityId)
   const awaited = useDeliveries(facilityId)
   const locations = useLocations(facilityId)
-  const placeOf = (l: ReceiptLineDraft) => l.locationId ?? primaryPlace(l.itemId, stock.data, locations.data)
+  const placeOf = (l: ReceiptLineDraft) => l.locationId ?? homePlace(l.itemId, stock.data, locations.data)
   const record = useRecordReceipt()
   const today = todayIso()
   const inFlight = useRef(false)
@@ -138,9 +132,8 @@ export function StoreReceiptNewPage() {
       receivedOn, notes, requestId,
       lines: kept.map((l) => {
         const item = items.find((i) => i.item_id === l.itemId)
-        const medical = item?.kind === 'MEDICAL'
         return {
-          itemId: l.itemId, batchNumber: medical ? l.batchNumber.trim() : null, expiryDate: l.expiry.trim() ? parseExpiry(l.expiry) : null,
+          itemId: l.itemId, batchNumber: item?.lot_tracking === 'NONE' ? null : l.batchNumber.trim() || null, expiryDate: l.expiry.trim() ? parseExpiry(l.expiry) : null,
           quantity: parseWhole(l.quantity) ?? 0, counted: l.counted, cost: parseWhole(l.cost), locationId: placeOf(l) || null,
         }
       }),

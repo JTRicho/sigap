@@ -17,6 +17,9 @@ import { StoreCategoriesPage } from './pages/StoreCategoriesPage'
 import { StoreItemUnitsPage } from './pages/StoreItemUnitsPage'
 import { StoreUnitsPage } from './pages/StoreUnitsPage'
 import { StoreSettingsPage } from './pages/StoreSettingsPage'
+import { StoreAlertsPage } from './pages/StoreAlertsPage'
+import { StoreLotsPage } from './pages/StoreLotsPage'
+import { StoreRulesPage } from './pages/StoreRulesPage'
 
 const only = (code: string, what: string, page: ReactNode) => <RequirePermission anyOf={[code]} what={what}>{page}</RequirePermission>
 const settings = (page: ReactNode) => only('store.manage_settings', 'les paramètres du magasin', page)
@@ -37,10 +40,14 @@ export const storeRoutes: RouteObject = {
     { path: 'entrees', element: view(<StoreReceiptsPage />) },
     { path: 'entrees/nouvelle', element: only('store.receive', 'l’enregistrement des entrées', <StoreReceiptNewPage />) },
     { path: 'entrees/:receiptId', element: view(<StoreReceiptPage />) },
-    { path: 'parametres', element: settings(<StoreSettingsPage />) },
+    { path: 'parametres', element: view(<StoreSettingsPage />) },
     { path: 'parametres/emplacements', element: settings(<StoreLocationsPage />) },
     { path: 'parametres/etiquettes', element: settings(<StoreLocationLabelsPage />) },
-    { path: 'parametres/historique', element: lists(<StoreHistoryPage />) },
+    // Qui consulte le magasin lit les règles ; la base réserve leur changement au magasinier.
+    { path: 'parametres/regles', element: view(<StoreRulesPage />) },
+    { path: 'parametres/alertes', element: view(<StoreAlertsPage />) },
+    { path: 'parametres/lots', element: <RequirePermission anyOf={['store.view', 'store.release_medical']} what="les lots du magasin"><StoreLotsPage /></RequirePermission> },
+    { path: 'parametres/historique', element: <RequirePermission anyOf={['store.view', 'pharmacy.manage_catalog']} what="l’historique des réglages"><StoreHistoryPage /></RequirePermission> },
     { path: 'parametres/unites', element: lists(<StoreUnitsPage />) },
     { path: 'parametres/unites/:itemId', element: lists(<StoreItemUnitsPage />) },
     { path: 'parametres/categories', element: lists(<StoreCategoriesPage />) },

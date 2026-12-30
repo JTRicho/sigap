@@ -103,12 +103,6 @@ function useInvalidate() {
 export function useSaveItem() {
   return useMutation({ mutationFn: service.saveItem, onSettled: useInvalidate() })
 }
-export function useSetLevels() {
-  return useMutation({ mutationFn: service.setLevels, onSettled: useInvalidate() })
-}
-export function useSetLotBlocked() {
-  return useMutation({ mutationFn: service.setLotBlocked, onSettled: useInvalidate() })
-}
 export function useRecordExit() {
   return useMutation({ mutationFn: service.recordExit, onSettled: useInvalidate() })
 }

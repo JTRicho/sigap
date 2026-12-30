@@ -371,14 +371,14 @@ describe('demandes d’achat', () => {
     loginAs(MAGASINIER)
     const need = { stock_unit: 'ramette', units_per_unit: 5, maximum_level: null, quantity_expected: 0 }
     service.listStoreNeeds.mockResolvedValue([
-      { ...need, item_id: 'm-gants', product_id: 'p-para', kind: 'MEDICAL', name: 'Paracétamol 500 mg', unit_label: 'boîte', critical_level: 500, quantity_available: 100, suggested_quantity: 9 },
-      { ...need, item_id: 'm-pap', product_id: null, kind: 'GENERAL', name: 'Papier A4', unit_label: 'carton', critical_level: 20, quantity_available: 5, suggested_quantity: 7 },
+      { ...need, item_id: 'm-gants', product_id: 'p-para', kind: 'MEDICAL', name: 'Paracétamol 500 mg', unit_label: 'boîte', order_level: 500, lead_days: null, quantity_available: 100, suggested_quantity: 9 },
+      { ...need, item_id: 'm-pap', product_id: null, kind: 'GENERAL', name: 'Papier A4', unit_label: 'carton', order_level: 20, lead_days: 12, quantity_available: 5, suggested_quantity: 7 },
     ])
     vi.mocked(storeService.getStock).mockResolvedValue([{
       item_id: 'm-pap', kind: 'GENERAL', name: 'Papier A4', unit_label: 'ramette', purchase_unit: 'carton', units_per_purchase_unit: 5, status: 'ACTIVE',
     } as never])
     renderAt('/demandes/nouvelle?type=achat-non-medical')
-    expect(await screen.findByText(/Papier A4 : 5 ramettes en stock pour un seuil critique de 20/)).toBeInTheDocument()
+    expect(await screen.findByText(/Papier A4\. Disponible : 5 ramettes ; achat proposé à 20\. À acheter : 7 × carton, livré d’habitude en 12 jours/)).toBeInTheDocument()
     expect(screen.queryByText(/Paracétamol/)).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Ajouter cet article' }))
     expect(screen.queryByRole('radio')).not.toBeInTheDocument()

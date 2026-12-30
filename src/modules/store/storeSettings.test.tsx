@@ -7,7 +7,7 @@ import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import { ServiceError } from '@/core/data/serviceError'
 import { LocationField } from './components/LocationField'
-import { branch, flattenTree, levelsInside, pickPlan, primaryPlace, searchLocations } from './components/locations'
+import { branch, flattenTree, homePlace, levelsInside, pickPlan, searchLocations } from './components/locations'
 import { historyValue } from './components/storeDisplay'
 import * as storeService from './services/storeService'
 import * as settingsService from './services/storeSettingsService'
@@ -83,9 +83,9 @@ describe('emplacements : calculs', () => {
     expect(levelsInside(null)).toEqual([1])
     expect(levelsInside(TREE[0])).toEqual([4, 5, 6])
   })
-  it('l’emplacement principal désactivé n’est plus proposé', () => {
-    expect(primaryPlace('i', [{ item_id: 'i', location_code: 'MAG01-Z1' }], TREE)).toBe('z1')
-    expect(primaryPlace('i', [{ item_id: 'i', location_code: 'MAG01-Z9' }], TREE)).toBe('')
+  it('un emplacement prévu mais désactivé n’est plus proposé', () => {
+    expect(homePlace('i', [{ item_id: 'i', home_location_id: 'z1' }], TREE)).toBe('z1')
+    expect(homePlace('i', [{ item_id: 'i', home_location_id: 'old' }], TREE)).toBe('')
   })
   it('dit où prendre une quantité, sans les lots qui ne sortent plus', () => {
     const places = [part({ usable: false }), part({ lot_id: 'b', batch_number: 'B', quantity: 4 }), part({ lot_id: 'c', batch_number: 'C', location_id: null, location_code: null }), part({ item_id: 'autre' })]
@@ -146,7 +146,7 @@ describe('paramètres du magasin', () => {
   })
   it('range tout après confirmation', async () => {
     service.getLocationContents.mockResolvedValue([{ item_id: 'i', item_name: 'Papier', lot_id: 'a', location_id: null, quantity: 5, unit_label: 'ramette', usable: true, batch_number: null, expiry_date: null } as ContentRow])
-    vi.mocked(storeService.getStock).mockResolvedValue([{ item_id: 'i', location_code: 'MAG01-Z1-R002' } as never])
+    vi.mocked(storeService.getStock).mockResolvedValue([{ item_id: 'i', home_location_id: 'r2' } as never])
     service.putAwayStock.mockResolvedValue(2)
     open(MAGASINIER, '/magasin/parametres/emplacements?lieu=a-ranger')
     await userEvent.click(await screen.findByRole('button', { name: /Tout ranger/ }))

@@ -12,7 +12,7 @@ import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { ReasonForm } from '@/modules/purchasing/components/ReasonForm'
 import { CodeRulesForm, LocationForm } from '../components/LocationForms'
-import { branch, flattenTree, LEVELS, searchLocations } from '../components/locations'
+import { branch, flattenTree, homePlace, LEVELS, searchLocations } from '../components/locations'
 import { SettingsPage } from '../components/SettingsParts'
 import { useStock } from '../hooks/useStore'
 import { useCodeRules, useLocationContents, useLocationCounts, useLocationPlan, useLocations, usePutAway, useSetLocationActive } from '../hooks/useStoreSettings'
@@ -36,7 +36,7 @@ function Contents({ rows, showCode, empty, goesTo }: { rows: ContentRow[]; showC
           {(all ? rows : rows.slice(0, SHOWN)).map((r) => (
             <tr key={`${r.lot_id}:${r.location_id}`} className="align-top">
               <td className="py-1.5 pr-3"><Link className="text-(--mod) underline" to={`/magasin/articles/${r.item_id}`}>{r.item_name}</Link>{!r.usable && <> <Badge tone="red">Ne sort plus</Badge></>}</td>
-              {goesTo && <td className="py-1.5 pr-3">{goesTo(r.item_id) ? <span className="font-mono text-xs">{goesTo(r.item_id)}</span> : <span className="text-amber-900">pas d’emplacement principal</span>}</td>}
+              {goesTo && <td className="py-1.5 pr-3">{goesTo(r.item_id) ? <span className="font-mono text-xs">{goesTo(r.item_id)}</span> : <span className="text-amber-900">aucun emplacement prévu</span>}</td>}
               {showCode && <td className="py-1.5 pr-3 font-mono text-xs">{r.location_code}</td>}
               <td className="py-1.5 pr-3">{r.batch_number ?? '—'}{r.expiry_date && <div className="text-xs text-slate-600">périme le {formatDate(r.expiry_date)}</div>}</td>
               <td className="py-1.5 text-right tabular-nums">{formatQty(r.quantity, r.unit_label)}</td>
@@ -49,17 +49,17 @@ function Contents({ rows, showCode, empty, goesTo }: { rows: ContentRow[]; showC
   )
 }
 
-/** Ce qui est entré sans emplacement : à ranger lot par lot, ou d'un coup à l'emplacement principal de chaque article. */
-function Unplaced({ facilityId }: { facilityId: string }) {
+/** Ce qui est entré sans emplacement : à ranger lot par lot, ou d'un coup à l'emplacement prévu de chaque article (le sien, sinon celui de sa catégorie). */
+function Unplaced({ facilityId, locations }: { facilityId: string; locations: LocationRow[] }) {
   const contents = useLocationContents(facilityId, null)
   const putAway = usePutAway()
   const stock = useStock(facilityId)
-  const goesTo = (itemId: string) => stock.data?.find((s) => s.item_id === itemId)?.location_code || null
+  const goesTo = (itemId: string) => locations.find((l) => l.id === homePlace(itemId, stock.data, locations))?.full_code ?? null
   const [asked, setAsked] = useState(false)
   return (
     <section aria-label="À ranger" className="space-y-3">
       <h2 className="font-semibold text-(--mod)">À ranger</h2>
-      <p className="text-sm">Ces articles sont au magasin, mais SIGAP ne sait pas où. Ouvrez un article pour choisir son emplacement principal et ranger ses lots.</p>
+      <p className="text-sm">Ces articles sont au magasin, mais SIGAP ne sait pas où. Ouvrez un article pour choisir son emplacement principal et ranger ses lots. Sans emplacement principal, il va à celui de sa catégorie.</p>
       {stock.isError && <ErrorText>{stock.error.message}</ErrorText>}
       <Loaded query={contents}>{(rows) => {
         const ready = rows.filter((r) => goesTo(r.item_id)).length
@@ -73,8 +73,8 @@ function Unplaced({ facilityId }: { facilityId: string }) {
                 {!putAway.isPending && <Button variant="outline" onClick={() => setAsked(false)}>Revenir</Button>}
               </div>
             </div>
-          ) : <Button variant="module" onClick={() => { putAway.reset(); setAsked(true) }}>Tout ranger à l’emplacement principal…</Button>)}
-          {putAway.isSuccess && <p role="status" className="text-sm font-medium">{putAway.data === 0 ? 'Rien n’a été rangé : ces articles n’ont pas encore d’emplacement principal.' : putAway.data === 1 ? '1 lot rangé.' : `${putAway.data} lots rangés.`}</p>}
+          ) : <Button variant="module" onClick={() => { putAway.reset(); setAsked(true) }}>Tout ranger aux emplacements prévus…</Button>)}
+          {putAway.isSuccess && <p role="status" className="text-sm font-medium">{putAway.data === 0 ? 'Rien n’a été rangé : ni ces articles ni leur catégorie n’ont d’emplacement prévu.' : putAway.data === 1 ? '1 lot rangé.' : `${putAway.data} lots rangés.`}</p>}
           {putAway.error && <ErrorText>{putAway.error.message}</ErrorText>}
           <Contents rows={rows} showCode={false} goesTo={stock.data ? goesTo : undefined} empty="Tout est rangé." />
         </>
@@ -191,7 +191,7 @@ function Locations({ locations, facilityId }: { locations: LocationRow[]; facili
         {rules.isError && <ErrorText>{rules.error.message}</ErrorText>}
       </div>
       <div>
-        {chosen === UNPLACED ? <Unplaced facilityId={facilityId} />
+        {chosen === UNPLACED ? <Unplaced facilityId={facilityId} locations={locations} />
           : selected ? <Detail key={selected.id} location={selected} locations={locations} facilityId={facilityId} onOpen={open} />
             : <p className="text-sm text-slate-600">Choisissez un emplacement pour voir ce qu’il contient, y ajouter une zone, un rayonnage, une étagère ou un casier, ou imprimer son étiquette.</p>}
       </div>

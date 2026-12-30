@@ -150,7 +150,7 @@ export interface MedicalAdviceItem {
   pharmacy_minimum: number | null
 }
 
-/** Article du magasin à son seuil critique, et la quantité à proposer. */
+/** Article du magasin à racheter, et la quantité à proposer. */
 export interface StoreNeed {
   item_id: string
   product_id: string | null
@@ -159,7 +159,10 @@ export interface StoreNeed {
   unit_label: string
   stock_unit: string
   units_per_unit: number
-  critical_level: number
+  /** Niveau où l'achat se propose : le minimum, sinon le stock de sécurité, sinon le seuil critique. */
+  order_level: number
+  /** Délai de livraison habituel, en jours. */
+  lead_days: number | null
   quantity_available: number
   suggested_quantity: number
 }

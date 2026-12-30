@@ -1,7 +1,7 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
-  ActiveInput, CategoryInput, CategoryRow, CodeRule, ContentRow, DestinationInput, DestinationRow, HistoryFilter, HistoryRow, ItemSheet, ItemUnitsInput, LocationCount, LocationInput, LocationRow, PlaceRow, PlannedPlace, UnitInput, UnitRow,
+  ActiveInput, AlertKey, AlertSetting, CategoryInput, CategoryRow, CategoryRule, CategoryRuleInput, CodeRule, ContentRow, DestinationInput, DestinationRow, HistoryFilter, HistoryRow, ItemSheet, HoldType, ItemUnitsInput, LocationCount, LocationInput, LocationRow, LotHoldRow, LotStateRow, LotTracking, PlaceRow, PlannedPlace, RuleInput, UnitInput, UnitRow,
 } from '../types'
 
 /** Lignes d'historique lues à la fois. */
@@ -208,6 +208,78 @@ export async function setCategoryActive(input: ActiveInput): Promise<void> {
 
 export async function setItemCategory(input: { itemId: string; categoryId: string; expectedUpdatedAt: string }): Promise<void> {
   const { error } = await getSupabase().rpc('set_store_item_category', { p_item_id: input.itemId, p_category_id: input.categoryId, p_expected_updated_at: input.expectedUpdatedAt })
+  if (error) throw toServiceError(error)
+}
+
+// ---------------------------------------------------------------- règles de stock
+/** La base accepte un vide là où le type généré n'en prévoit pas. */
+const blank = <T>(value: T | null) => value as T
+
+export async function saveRule(input: RuleInput): Promise<void> {
+  const { error } = await getSupabase().rpc('save_store_item_rule', {
+    p_facility_id: input.facilityId, p_item_id: input.itemId, p_is_watched: input.watched, p_critical_level: input.critical,
+    p_safety_level: blank(input.safety), p_minimum_level: blank(input.minimum), p_maximum_level: blank(input.maximum),
+    p_lead_days: blank(input.leadDays), p_reorder_quantity: blank(input.reorder), p_reason: opt(input.reason), p_expected_updated_at: input.expectedUpdatedAt ?? undefined,
+  })
+  if (error) throw toServiceError(error)
+}
+
+export async function listCategoryRules(facilityId: string): Promise<CategoryRule[]> {
+  const { data, error } = await getSupabase().from('store_category_rules').select('*').eq('facility_id', facilityId)
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function saveCategoryRule(input: CategoryRuleInput): Promise<void> {
+  const { error } = await getSupabase().rpc('save_store_category_rule', {
+    p_facility_id: input.facilityId, p_category_id: input.categoryId, p_location_id: blank(input.locationId), p_instructions: input.instructions,
+    p_lot_tracking: blank(input.lotTracking), p_reason: opt(input.reason), p_expected_updated_at: input.expectedUpdatedAt ?? undefined,
+  })
+  if (error) throw toServiceError(error)
+}
+
+// ---------------------------------------------------------------- lots
+export async function setLotTracking(input: { facilityId: string; itemId: string; tracking: LotTracking | null; reason: string; expectedUpdatedAt: string | null }): Promise<void> {
+  const { error } = await getSupabase().rpc('set_store_lot_tracking', {
+    p_facility_id: input.facilityId, p_item_id: input.itemId, p_tracking: blank(input.tracking), p_reason: opt(input.reason), p_expected_updated_at: input.expectedUpdatedAt ?? undefined,
+  })
+  if (error) throw toServiceError(error)
+}
+
+export async function listLotStates(facilityId: string): Promise<LotStateRow[]> {
+  const { data, error } = await getSupabase().rpc('store_lot_states', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data as unknown as LotStateRow[]
+}
+
+/** `currentHoldId` : la quarantaine que ce blocage remplace, telle qu'affichée. */
+export async function holdLot(input: { lotId: string; type: HoldType; reason: string; currentHoldId: string | null }): Promise<void> {
+  const { error } = await getSupabase().rpc('hold_store_lot', { p_lot_id: input.lotId, p_hold_type: input.type, p_reason: input.reason, p_current_hold_id: input.currentHoldId ?? undefined })
+  if (error) throw toServiceError(error)
+}
+
+export async function releaseLot(input: { holdId: string; reason: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('release_store_lot', { p_hold_id: input.holdId, p_reason: input.reason })
+  if (error) throw toServiceError(error)
+}
+
+export async function listLotHolds(facilityId: string, search: string, offset: number): Promise<LotHoldRow[]> {
+  const { data, error } = await getSupabase().rpc('store_lot_hold_history', { p_facility_id: facilityId, p_search: opt(search), p_offset: offset, p_limit: HISTORY_PAGE })
+  if (error) throw toServiceError(error)
+  return data as unknown as LotHoldRow[]
+}
+
+// ---------------------------------------------------------------- alertes
+export async function listAlerts(facilityId: string): Promise<AlertSetting[]> {
+  const { data, error } = await getSupabase().rpc('store_alerts', { p_facility_id: facilityId })
+  if (error) throw toServiceError(error)
+  return data as unknown as AlertSetting[]
+}
+
+export async function saveAlert(input: { facilityId: string; key: AlertKey; active: boolean; delays: number[]; reason: string; expectedUpdatedAt: string | null }): Promise<void> {
+  const { error } = await getSupabase().rpc('save_store_alert', {
+    p_facility_id: input.facilityId, p_alert_key: input.key, p_is_active: input.active, p_delays: input.delays, p_reason: opt(input.reason), p_expected_updated_at: input.expectedUpdatedAt ?? undefined,
+  })
   if (error) throw toServiceError(error)
 }
 

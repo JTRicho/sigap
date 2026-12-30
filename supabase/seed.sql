@@ -1211,14 +1211,14 @@ insert into seed_store values
   (7, 'Toner noir pour imprimante',         'INF',          'pièce',   null,     1,  4,  15,  '08', 3, 38000),
   (8, 'Drap de lit une place',              'LIN',       'pièce',   null,     1,  20, 120, '06', 64, 5500),
   (9, 'Ampoule LED 12 W',                   'MAT', 'pièce',   null,     1,  15, 80,  '06', 0, 1500);
-insert into public.store_items (organization_id, kind, category_id, name, unit_label, purchase_unit, units_per_purchase_unit,
-                                critical_level, maximum_level, created_by)
-select c.organization_id, 'GENERAL', c.id, s.name, s.unit, s.pack, s.per_pack, s.critical, s.maximum, '00000000-0000-4000-8000-000000001022'
+insert into public.store_items (organization_id, kind, category_id, name, unit_label, purchase_unit, units_per_purchase_unit, created_by)
+select c.organization_id, 'GENERAL', c.id, s.name, s.unit, s.pack, s.per_pack, '00000000-0000-4000-8000-000000001022'
 from seed_store s join public.store_categories c on c.code = s.category and c.organization_id = '00000000-0000-4000-8000-000000000001' order by s.n;
-update public.store_items i set critical_level = v.critical, maximum_level = v.maximum
-from (values ('SERING-5', 1000, 10000), ('PERF-SET', 200, 2000), ('RL-500', 100, 1000)) as v (code, critical, maximum)
-join public.pharmacy_products p on p.code = v.code
-where i.product_id = p.id;
+insert into public.store_item_rules (organization_id, facility_id, item_id, critical_level, maximum_level, created_by)
+select i.organization_id, '00000000-0000-4000-8000-000000000101', i.id, coalesce(s.critical, v.critical), coalesce(s.maximum, v.maximum), '00000000-0000-4000-8000-000000001022'
+from public.store_items i left join seed_store s on s.name = i.name and i.kind = 'GENERAL' left join public.pharmacy_products p on p.id = i.product_id
+left join (values ('SERING-5', 1000, 10000), ('PERF-SET', 200, 2000), ('RL-500', 100, 1000)) as v (code, critical, maximum) on v.code = p.code
+where coalesce(s.critical, v.critical) is not null;
 insert into public.store_item_locations (organization_id, facility_id, item_id, location_id, is_primary, created_by)
 select i.organization_id, '00000000-0000-4000-8000-000000000101', i.id, ('00000000-0000-4000-8000-0000000015' || coalesce(s.place, '09'))::uuid, true,
        '00000000-0000-4000-8000-000000001022'

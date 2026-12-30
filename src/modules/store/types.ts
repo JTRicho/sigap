@@ -12,9 +12,15 @@ export type StoreHandoverRow = Tables['store_handovers']['Row']
 export type StoreMovementRow = Tables['store_movements']['Row']
 export type StoreSupplier = Omit<Functions['store_suppliers']['Returns'][number], 'authorization_expires_on'> & { authorization_expires_on: string | null }
 
-type StockNulls = 'location_code' | 'stock_places' | 'subcategory' | 'purchase_unit' | 'issue_unit' | 'consumption_unit'
+type StockNulls = 'location_code' | 'stock_places' | 'subcategory' | 'purchase_unit' | 'issue_unit' | 'consumption_unit' | 'home_location_id' | 'storage_instructions' | 'rule_updated_at' | 'next_expiry'
+type StockNumberNulls = 'safety_level' | 'minimum_level' | 'maximum_level' | 'lead_days' | 'reorder_quantity' | 'expiry_days'
+/** Une alerte du magasin ; les quatre premières et la dernière portent sur un article. */
+export type AlertKey = 'OUT_OF_STOCK' | 'CRITICAL' | 'MINIMUM' | 'EXPIRED' | 'EXPIRING' | 'HELD' | 'DELIVERY' | 'PURCHASE' | 'NO_LEVEL'
+/** Numéro de lot à l'entrée ; vide sur un article ou une sous-catégorie : comme sa catégorie. */
+export type LotTracking = 'REQUIRED' | 'OPTIONAL' | 'NONE'
 type StockResult = Functions['store_stock']['Returns'][number]
-export type StockRow = Omit<StockResult, StockNulls | 'units'> & { [K in StockNulls]: string | null } & { units: ItemUnit[] }
+export type StockRow = Omit<StockResult, StockNulls | StockNumberNulls | 'units' | 'alerts' | 'lot_tracking' | 'own_lot_tracking'> & { [K in StockNulls]: string | null } & { [K in StockNumberNulls]: number | null }
+  & { units: ItemUnit[]; alerts: AlertKey[]; lot_tracking: LotTracking; own_lot_tracking: LotTracking | null }
 type AvailabilityResult = Functions['store_availability']['Returns'][number]
 export type AvailabilityRow = Omit<AvailabilityResult, 'subcategory' | 'issue_unit'> & { subcategory: string | null; issue_unit: string | null }
 
@@ -78,8 +84,6 @@ export interface ReceiptDetail {
 export interface Lot extends StoreLotRow {
   receipt_number: string | null
   received_on: string | null
-  /** Rappelé par la pharmacie : ne sort plus. */
-  recalled: boolean
 }
 
 export interface Movement extends StoreMovementRow {
@@ -106,20 +110,49 @@ export interface ItemInput {
   unitLabel: string
   purchaseUnit: string
   unitsPerPurchaseUnit: number
-  criticalLevel: number
+  /** Premiers seuils, à la création seulement. */
+  criticalLevel: number | null
   maximumLevel: number | null
   notes: string
   withdrawn: boolean
   statusReason: string
   expectedUpdatedAt: string | null
+  facilityId: string
 }
 
-export interface LevelsInput {
-  id: string
-  criticalLevel: number
-  maximumLevel: number | null
-  expectedUpdatedAt: string
+export interface RuleInput {
+  facilityId: string
+  itemId: string
+  watched: boolean
+  critical: number
+  safety: number | null
+  minimum: number | null
+  maximum: number | null
+  leadDays: number | null
+  reorder: number | null
+  reason: string
+  expectedUpdatedAt: string | null
 }
+
+export type CategoryRule = Tables['store_category_rules']['Row']
+export interface CategoryRuleInput {
+  facilityId: string
+  categoryId: string
+  locationId: string | null
+  instructions: string
+  lotTracking: LotTracking | null
+  reason: string
+  expectedUpdatedAt: string | null
+}
+
+export type AlertSetting = Omit<Functions['store_alerts']['Returns'][number], 'alert_key' | 'updated_at'> & { alert_key: AlertKey; updated_at: string | null }
+
+export type HoldType = 'QUARANTINE' | 'BLOCKED'
+export type LotState = 'USABLE' | 'QUARANTINE' | 'BLOCKED' | 'RECALLED' | 'EXPIRED'
+type LotNulls = 'batch_number' | 'expiry_date' | 'places' | 'hold_id' | 'hold_reason' | 'held_at' | 'held_by_name'
+export type LotStateRow = Omit<Functions['store_lot_states']['Returns'][number], LotNulls | 'state' | 'hold_type'> & { [K in LotNulls]: string | null } & { state: LotState; hold_type: HoldType | null }
+type HoldNulls = 'batch_number' | 'ended_at' | 'ended_by_name' | 'end_reason'
+export type LotHoldRow = Omit<Functions['store_lot_hold_history']['Returns'][number], HoldNulls | 'hold_type'> & { [K in HoldNulls]: string | null } & { hold_type: HoldType }
 
 export type Counted = Pick<ItemUnit, 'unit' | 'units'>
 
@@ -150,7 +183,7 @@ export interface ReceiptInput {
 /** Article d'une commande que le magasin attend. Sans fiche du magasin : matériel ou article hors stock, seulement compté. */
 export type DeliveryItem = Pick<Functions['store_deliveries']['Returns'][number],
   'order_item_id' | 'description' | 'unit_label' | 'units_per_unit' | 'quantity_ordered' | 'units_received' | 'units_left' | 'packaging_changed'>
-  & { store_item_id: string | null; stock_unit: string | null }
+  & { store_item_id: string | null; stock_unit: string | null; lot_tracking: LotTracking | null }
 
 export interface StoreDelivery {
   order_id: string
@@ -161,6 +194,9 @@ export interface StoreDelivery {
   medical: boolean
   order_date: string
   expected_on: string | null
+  /** Date prévue, sinon celle que donne le délai habituel des articles. */
+  due_on: string | null
+  is_late: boolean
   requester_name: string
   service_name: string | null
   can_receive: boolean
@@ -263,11 +299,12 @@ export interface DestinationInput {
   expectedUpdatedAt: string | null
 }
 
-export type HistorySection = 'LOCATIONS' | 'CODE_RULES' | 'ITEM_LOCATIONS' | 'DESTINATIONS' | 'ITEMS' | 'UNITS' | 'CATEGORIES'
+export type HistorySection = 'LOCATIONS' | 'CODE_RULES' | 'ITEM_LOCATIONS' | 'DESTINATIONS' | 'ITEMS' | 'UNITS' | 'CATEGORIES' | 'RULES' | 'CATEGORY_RULES' | 'LOTS' | 'ALERTS'
+export type HistoryValue = string | number | boolean | number[] | null
 export interface HistoryChange {
   field: string
-  before: string | number | boolean | null
-  after: string | number | boolean | null
+  before: HistoryValue
+  after: HistoryValue
 }
 export interface HistoryRow {
   id: number

@@ -98,11 +98,14 @@ end;
 $$;
 
 -- Articles du magasin pour l'essai : l'un au seuil, l'autre au-dessus.
-insert into public.store_items (organization_id, kind, category_id, name, unit_label, purchase_unit, units_per_purchase_unit, critical_level, maximum_level)
-select f.organization_id, 'GENERAL', c.id, v.name, 'ramette', 'carton', 5, v.critical, v.maximum
+insert into public.store_items (organization_id, kind, category_id, name, unit_label, purchase_unit, units_per_purchase_unit)
+select f.organization_id, 'GENERAL', c.id, v.name, 'ramette', 'carton', 5
 from public.facilities f join public.store_categories c on c.organization_id = f.organization_id and c.code = 'BUR',
-     (values ('Papier essai', 10, 40), ('Stylos essai', 0, null)) v (name, critical, maximum) where f.id = pg_temp.fac();
-update public.store_items set critical_level = 100, maximum_level = 1000 where product_id = pg_temp.prod('IBU-400');
+     (values ('Papier essai'), ('Stylos essai')) v (name) where f.id = pg_temp.fac();
+insert into public.store_item_rules (organization_id, facility_id, item_id, critical_level, maximum_level)
+select i.organization_id, pg_temp.fac(), i.id, case when i.product_id is null then 10 else 100 end, case when i.product_id is null then 40 else 1000 end
+from public.store_items i where i.name = 'Papier essai' or i.product_id = pg_temp.prod('IBU-400')
+on conflict (facility_id, item_id) do update set critical_level = excluded.critical_level, maximum_level = excluded.maximum_level;
 
 set local role authenticated;
 
