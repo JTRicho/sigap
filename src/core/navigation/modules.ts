@@ -258,6 +258,16 @@ export const APP_MODULES: AppModule[] = [
     description: 'Stock de la clinique : entrées, demandes des services et de la pharmacie, seuils critiques.',
   },
   {
+    key: 'storeSettings',
+    label: 'Paramètres du magasin',
+    shortLabel: 'Paramètres',
+    path: '/magasin/parametres',
+    color: 'store',
+    icon: 'settings',
+    anyOf: ['store.manage_settings'],
+    description: 'Emplacements et étiquettes, destinations, historique des réglages.',
+  },
+  {
     key: 'purchasing',
     label: 'Achats',
     shortLabel: 'Achats',

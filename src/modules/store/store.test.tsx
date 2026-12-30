@@ -10,6 +10,7 @@ import * as purchasingService from '@/modules/purchasing/services/purchasingServ
 import { checkLevels, checkServe, checkTransfer, deliveryLineIssue, receiptLineIssue, requestLineIssue, type DeliveryLineDraft, type ReceiptLineDraft, type RequestLineDraft } from './components/storeChecks'
 import { toRestock } from './components/storeDisplay'
 import * as storeService from './services/storeService'
+import * as settingsService from './services/storeSettingsService'
 import type { AvailabilityRow, Handover, HandoverLine, RequestDetail, StockRow, StoreDelivery, StoreRequest, StoreRequestItemRow } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
@@ -20,6 +21,10 @@ vi.mock('./services/storeService', async (importOriginal) => {
   const original = await importOriginal<typeof import('./services/storeService')>()
   return { ...original, ...Object.fromEntries(Object.keys(original).filter((k) => k !== 'LIST_LIMIT').map((k) => [k, vi.fn()])) }
 })
+vi.mock('./services/storeSettingsService', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./services/storeSettingsService')>()
+  return { ...original, ...Object.fromEntries(Object.keys(original).filter((k) => k !== 'HISTORY_PAGE').map((k) => [k, vi.fn()])) }
+})
 vi.mock('@/modules/purchasing/services/purchasingService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/modules/purchasing/services/purchasingService')>()
   return { ...original, listRequests: vi.fn(), listStoreNeeds: vi.fn() }
@@ -27,6 +32,7 @@ vi.mock('@/modules/purchasing/services/purchasingService', async (importOriginal
 
 const auth = vi.mocked(authService)
 const service = vi.mocked(storeService)
+const settings = vi.mocked(settingsService)
 
 const BASE = { roleLabels: [], facilityId: 'f1', facilityName: 'Clinique Sainte Léonie — Cotonou' }
 const MAGASINIER: UserContext = {
@@ -38,7 +44,7 @@ const PHARMACIEN: UserContext = { ...BASE, userId: 'u-ph', displayName: 'Dr Agos
 function stock(over: Partial<StockRow> = {}): StockRow {
   return {
     item_id: 'i-pap', kind: 'GENERAL', category: 'OFFICE', code: '', name: 'Papier A4', unit_label: 'ramette', purchase_unit: 'carton', units_per_purchase_unit: 5,
-    status: 'ACTIVE', storage_location: 'Étagère B', critical_level: 10, maximum_level: 40, quantity_available: 8, quantity_blocked: 0, quantity_expired: 0,
+    status: 'ACTIVE', location_code: 'MAG01-R001', stock_places: null, quantity_to_put_away: 0, critical_level: 10, maximum_level: 40, quantity_available: 8, quantity_blocked: 0, quantity_expired: 0,
     quantity_awaited: 0, next_expiry: '', at_critical: true, out_of_stock: false, expiring_soon: false, stock_value: 20000, updated_at: 'v1', ...over,
   }
 }
@@ -100,6 +106,12 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(purchasingService.listRequests).mockResolvedValue([])
   service.getStock.mockResolvedValue([stock(), SAVON, GANTS])
+  settings.listLocations.mockResolvedValue([
+    { id: 'l1', full_code: 'MAG01', code: 'MAG01', name: 'Magasin principal', level: 1, parent_id: null, is_active: true },
+    { id: 'l2', full_code: 'MAG01-R001', code: 'R001', name: 'Rayonnage 1', level: 3, parent_id: 'l1', is_active: true },
+  ] as never)
+  settings.listItemPlaces.mockResolvedValue([])
+  settings.listPlannedPlaces.mockResolvedValue([])
   service.listSuppliers.mockResolvedValue([
     { id: 'sup-pap', name: 'Papeterie', status: 'PENDING', supplies_health_products: false, authorization_expires_on: null },
     { id: 'sup-gro', name: 'Grossiste', status: 'APPROVED', supplies_health_products: true, authorization_expires_on: '2099-01-01' },

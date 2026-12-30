@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { Button } from '@/core/ui/Button'
+import { LabelSheets } from '@/core/ui/LabelSheets'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
 import { Loaded } from '@/modules/accounting/components/Parts'
@@ -10,9 +11,6 @@ import { barcodeBars } from '../components/barcode'
 import { AssetsPage } from '../components/Parts'
 import { useRegister } from '../hooks/useAssets'
 import type { RegisterRow } from '../types'
-
-/** Planche A4 courante : 3 colonnes de 8 étiquettes de 70 × 37 mm. */
-const PER_SHEET = 24
 
 function Barcode({ text }: { text: string }) {
   const code = barcodeBars(text)
@@ -26,7 +24,7 @@ function Barcode({ text }: { text: string }) {
 
 function Label({ asset: a, facility }: { asset: RegisterRow; facility: string }) {
   return (
-    <div className="flex h-[37mm] w-[70mm] flex-col items-center justify-center gap-[1mm] overflow-hidden px-[4mm] text-center text-[8pt] leading-tight text-black">
+    <div className="flex h-full flex-col items-center justify-center gap-[1mm] px-[4mm] text-center text-[8pt] leading-tight">
       <p className="max-w-full truncate">{facility}</p>
       <p className="max-w-full truncate text-[9pt] font-semibold">{a.name}</p>
       <Barcode text={a.asset_number} />
@@ -42,10 +40,6 @@ function Labels({ rows, ids }: { rows: RegisterRow[]; ids: string[] | null }) {
   const kept = rows.filter((a) => a.status === 'ACTIVE' && (ids ? ids.includes(a.asset_id) : !a.account_number.startsWith('21')))
   const shown = kept.filter((a) => !service || a.service_name === service)
   const services = [...new Set(kept.map((a) => a.service_name).filter((s): s is string => s !== null))].sort((a, b) => a.localeCompare(b, 'fr'))
-  const start = Math.min(Math.max(parseWhole(first) ?? 1, 1), PER_SHEET)
-  // Les premières places d'une planche entamée restent vides.
-  const cells: (RegisterRow | null)[] = [...Array.from({ length: start - 1 }, () => null), ...shown]
-  const sheets = Array.from({ length: Math.ceil(cells.length / PER_SHEET) }, (_, n) => cells.slice(n * PER_SHEET, (n + 1) * PER_SHEET))
   if (kept.length === 0) return <p className="text-slate-600">Aucun bien au registre à étiqueter.</p>
   return (
     <div className="space-y-4">
@@ -56,13 +50,7 @@ function Labels({ rows, ids }: { rows: RegisterRow[]; ids: string[] | null }) {
         <Link className="pb-2 text-sm text-(--mod) underline" to="/immobilisations/registre">Choisir d’autres biens dans le registre</Link>
       </div>
       <p className="max-w-4xl text-sm text-slate-700">Planches autocollantes A4 de 24 étiquettes (70 × 37 mm). Dans la fenêtre d’impression, choisissez l’échelle 100 % et aucune marge. Le code-barres contient le numéro du bien : pendant l’inventaire, un lecteur de codes-barres le tape pour vous. Essayez votre lecteur sur une première étiquette avant de tout coller ; s’il tape de drôles de signes, réglez-le sur le clavier français, comme l’explique sa notice.</p>
-      <div className="sigap-print sigap-labels w-[210mm]">
-        {sheets.map((sheet, n) => (
-          <div key={n} className="sigap-label-sheet mb-4 grid grid-cols-[repeat(3,70mm)] content-start outline outline-slate-300 print:mb-0 print:outline-none">
-            {sheet.map((a, k) => (a ? <Label key={a.asset_id} asset={a} facility={user?.facilityName ?? ''} /> : <div key={k} className="h-[37mm]" />))}
-          </div>
-        ))}
-      </div>
+      <LabelSheets first={parseWhole(first) ?? 1} labels={shown.map((a) => <Label key={a.asset_id} asset={a} facility={user?.facilityName ?? ''} />)} />
     </div>
   )
 }

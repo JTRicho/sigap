@@ -16,7 +16,7 @@ export function ItemForm({ item, onDone, onCancel }: { item: StoreItemRow | null
   const [expectedUpdatedAt] = useState(item?.updated_at ?? null)
   const [v, setV] = useState({
     name: item?.name ?? '', category: item?.category ?? '', unitLabel: item?.unit_label ?? '', purchaseUnit: item?.purchase_unit ?? '',
-    storageLocation: item?.storage_location ?? '', notes: item?.notes ?? '', withdrawn: item?.status === 'WITHDRAWN', statusReason: item?.status_reason ?? '',
+    notes: item?.notes ?? '', withdrawn: item?.status === 'WITHDRAWN', statusReason: item?.status_reason ?? '',
   })
   const [perPack, setPerPack] = useState(String(item?.units_per_purchase_unit ?? ''))
   const [critical, setCritical] = useState(String(item?.critical_level ?? ''))
@@ -51,8 +51,6 @@ export function ItemForm({ item, onDone, onCancel }: { item: StoreItemRow | null
           placeholder="ex. 5" onChange={(e) => setPerPack(numberInput(e.target.value))} />
         <TextField label="Seuil critique (0 : ne pas surveiller)" inputMode="numeric" value={critical} disabled={busy} onChange={(e) => setCritical(numberInput(e.target.value))} />
         <TextField label="Stock maximum (facult.)" inputMode="numeric" value={maximum} disabled={busy} onChange={(e) => setMaximum(numberInput(e.target.value))} />
-        <TextField label="Emplacement (facult.)" value={v.storageLocation} maxLength={100} disabled={busy} placeholder="ex. étagère B2"
-          onChange={(e) => set({ storageLocation: e.target.value })} />
         <TextField label="Remarques (facult.)" className="sm:col-span-3" value={v.notes} maxLength={300} disabled={busy} onChange={(e) => set({ notes: e.target.value })} />
       </div>
       {item && (
@@ -71,13 +69,12 @@ export function ItemForm({ item, onDone, onCancel }: { item: StoreItemRow | null
   )
 }
 
-/** Produit médical : sa fiche est tenue par le pharmacien, le magasinier règle le seuil et l'emplacement. */
+/** Produit médical : sa fiche est tenue par le pharmacien, le magasinier règle le seuil. */
 export function LevelsForm({ item, onDone }: { item: StoreItemRow; onDone: () => void }) {
   const save = useSetLevels()
   const [expectedUpdatedAt] = useState(item.updated_at)
   const [critical, setCritical] = useState(String(item.critical_level))
   const [maximum, setMaximum] = useState(String(item.maximum_level ?? ''))
-  const [place, setPlace] = useState(item.storage_location ?? '')
   const [error, setError] = useState<string | null>(null)
   const busy = save.isPending
   const message = error ?? save.error?.message
@@ -88,7 +85,7 @@ export function LevelsForm({ item, onDone }: { item: StoreItemRow; onDone: () =>
       const problem = checkLevels(critical, maximum)
       setError(problem)
       if (!problem) {
-        save.mutate({ id: item.id, criticalLevel: parseWhole(critical) ?? 0, maximumLevel: parseWhole(maximum), storageLocation: place, expectedUpdatedAt },
+        save.mutate({ id: item.id, criticalLevel: parseWhole(critical) ?? 0, maximumLevel: parseWhole(maximum), expectedUpdatedAt },
           { onSuccess: onDone })
       }
     }}>
@@ -96,7 +93,6 @@ export function LevelsForm({ item, onDone }: { item: StoreItemRow; onDone: () =>
       <div className="grid gap-3 sm:grid-cols-3">
         <TextField label="Seuil critique (0 : ne pas surveiller)" inputMode="numeric" value={critical} disabled={busy} onChange={(e) => setCritical(numberInput(e.target.value))} />
         <TextField label="Stock maximum (facult.)" inputMode="numeric" value={maximum} disabled={busy} onChange={(e) => setMaximum(numberInput(e.target.value))} />
-        <TextField label="Emplacement (facult.)" value={place} maxLength={100} disabled={busy} onChange={(e) => setPlace(e.target.value)} />
       </div>
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">

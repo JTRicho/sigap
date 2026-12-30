@@ -43,6 +43,7 @@ describe('visibleModules', () => {
   it('ouvre les demandes à tous les services, et le magasin à qui le suit', () => {
     expect(keys(['store.request'])).toEqual(['requests'])
     expect(keys(['store.view', 'store.issue'])).toEqual(['store'])
+    expect(keys(['store.view', 'store.manage_settings'])).toEqual(['store', 'storeSettings'])
   })
 
   it('réserve les achats à qui les suit', () => {

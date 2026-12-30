@@ -114,7 +114,8 @@ export function StoreStockPage() {
                     <tr key={r.item_id} className="align-top">
                       <td className="py-1.5 pr-3">
                         <Link to={`/magasin/articles/${r.item_id}`} className="font-medium text-(--mod) underline">{r.name}</Link>
-                        <div className="text-xs text-slate-600">{[r.code, r.storage_location].filter(Boolean).join(' · ')}</div>
+                        <div className="text-xs text-slate-600">{[r.code, r.stock_places ?? r.location_code].filter(Boolean).join(' · ')}</div>
+                        {r.quantity_to_put_away > 0 && <div className="text-xs text-amber-900">à ranger : {formatQty(r.quantity_to_put_away, r.unit_label)}</div>}
                       </td>
                       <td className="py-1.5 pr-3">{categoryLabel(r.kind, r.category)}</td>
                       <td className="py-1.5 pr-3 text-right font-medium tabular-nums">

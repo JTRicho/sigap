@@ -32,6 +32,8 @@ export interface ReceiptLineDraft {
   quantity: string
   inPacks: boolean
   cost: string
+  /** Absent : l'emplacement principal de l'article ; vide : à ranger plus tard. */
+  locationId?: string
 }
 
 export interface ReceiptItem {
@@ -68,6 +70,8 @@ export interface DeliveryLineDraft {
   /** En unités de la commande, comme le reste de la ligne. */
   rejected: string
   rejectReason: string
+  /** Absent : l'emplacement principal de l'article ; vide : à ranger plus tard. */
+  locationId?: string
 }
 
 /** Quantité reçue en unités de stock, ou null si elle n'est pas lisible. */

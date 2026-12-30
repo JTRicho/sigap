@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { useAuth } from '@/core/auth/useAuth'
+import { Link } from 'react-router'
+import { useAuth, useCan } from '@/core/auth/useAuth'
 import { formatFullDayTime, todayIso } from '@/core/format/dates'
 import { Button } from '@/core/ui/Button'
 import { ModulePage } from '@/core/ui/ModulePage'
@@ -24,6 +25,7 @@ const weekAgo = () => todayIso(new Date(Date.now() - 6 * 24 * 3600 * 1000))
 /** Journal des actions sur les consultations : qui, quoi, quand ; jamais le contenu médical. */
 export function JournalPage() {
   const { user } = useAuth()
+  const canSettle = useCan('admin.manage_settings')
   const facilityId = user?.facilityId ?? ''
   const [from, setFrom] = useState(weekAgo)
   const [to, setTo] = useState(() => todayIso())
@@ -39,6 +41,7 @@ export function JournalPage() {
 
   return (
     <ModulePage color="admin" title="Administration : Journal des consultations" icon="settings">
+      {canSettle && <p className="mb-4 text-sm"><Link className="text-(--mod) underline" to="/magasin/parametres/destinations">Services de l’établissement et destinations du magasin</Link></p>}
       <p className="mb-4 max-w-4xl text-sm text-slate-700">
         Qui a fait quoi, et quand, sur les consultations. Le contenu médical et le nom du patient ne s’affichent pas ici.
       </p>

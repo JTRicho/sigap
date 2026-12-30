@@ -35,6 +35,8 @@ function CancelHandover({ handover, pharmacy }: { handover: Handover; pharmacy: 
 
 function Handovers({ handovers, pharmacy, canIssue }: { handovers: Handover[]; pharmacy: boolean; canIssue: boolean }) {
   const [now] = useState(() => Date.now())
+  // L'emplacement ne sert qu'au magasin.
+  const showPlaces = useCan('store.view')
   if (handovers.length === 0) return null
   return (
     <section aria-labelledby="remises" className="space-y-2">
@@ -50,6 +52,7 @@ function Handovers({ handovers, pharmacy, canIssue }: { handovers: Handover[]; p
               {h.lines.map((l) => (
                 <li key={l.movement_id}>
                   {l.name} : {formatQty(l.quantity, l.unit_label)}{l.batch_number && `, lot ${l.batch_number}, périme le ${formatDate(l.expiry_date)}`}
+                  {showPlaces && l.location_code && <span className="text-slate-600"> · pris à {l.location_code}</span>}
                   {l.quantity_refused > 0 && <strong className="text-red-800"> · {formatQty(l.quantity_refused, l.unit_label)} : refusé, {l.refusal_reason}</strong>}
                 </li>
               ))}

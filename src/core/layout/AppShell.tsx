@@ -38,6 +38,8 @@ export function AppShell({ notice, beforeSignOut: BeforeSignOut }: AppShellProps
   const inOwnSpace = inHr && (!can(HR_PERMISSIONS) || OWN_SCREENS.includes(pathname))
   // Le détail d'une demande s'ouvre sous l'adresse de la pharmacie ou des achats, même pour qui n'a pas ces tuiles.
   const onOwnRequest = /^\/(pharmacie|achats)\//.test(pathname) && !modules.some((m) => pathname.startsWith(m.path))
+  // Les paramètres du magasin ont leur propre tuile, sous l'adresse du magasin.
+  const inStoreSettings = pathname.startsWith('/magasin/parametres') && modules.some((m) => m.key === 'storeSettings')
   const userId = user?.userId ?? 'anonyme'
 
   function handleSignOut() {
@@ -75,7 +77,7 @@ export function AppShell({ notice, beforeSignOut: BeforeSignOut }: AppShellProps
                   shortLabel={m.shortLabel}
                   icon={m.icon}
                   activeColor={moduleColorVar(m.color)}
-                  active={m.key === 'hr' ? inHr && !inOwnSpace : m.key === 'requests' && onOwnRequest ? true : undefined}
+                  active={m.key === 'hr' ? inHr && !inOwnSpace : m.key === 'store' && inStoreSettings ? false : m.key === 'requests' && onOwnRequest ? true : undefined}
                 />
               ))}
               <OpenRecordTabs />
