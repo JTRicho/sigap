@@ -1202,20 +1202,19 @@ from (values
 
 create temporary table seed_store (n int, name text, category text, unit text, pack text, per_pack int, critical int, maximum int, place text, qty int, cost int);
 insert into seed_store values
-  (1, 'Papier A4, ramette de 500 feuilles', 'OFFICE',      'ramette', 'carton', 5,  20, 100, '07', 45, 3000),
-  (2, 'Stylo à bille bleu',                 'OFFICE',      'pièce',   'boîte',  50, 50, 500, '08', 180, 100),
-  (3, 'Registre 200 pages',                 'OFFICE',      'pièce',   null,     1,  10, 60,  '07', 24, 2500),
-  (4, 'Eau de Javel, bidon de 5 litres',    'CLEANING',    'bidon',   'carton', 4,  10, 60,  '05', 32, 3500),
-  (5, 'Savon liquide, bidon de 5 litres',   'CLEANING',    'bidon',   'carton', 4,  8,  40,  '05', 18, 4500),
-  (6, 'Sac poubelle 100 litres',            'CLEANING',    'pièce',   'rouleau', 10, 100, 1000, '05', 420, 75),
-  (7, 'Toner noir pour imprimante',         'IT',          'pièce',   null,     1,  4,  15,  '08', 3, 38000),
-  (8, 'Drap de lit une place',              'LINEN',       'pièce',   null,     1,  20, 120, '06', 64, 5500),
-  (9, 'Ampoule LED 12 W',                   'MAINTENANCE', 'pièce',   null,     1,  15, 80,  '06', 0, 1500);
-insert into public.store_items (organization_id, kind, category, name, unit_label, purchase_unit, units_per_purchase_unit,
+  (1, 'Papier A4, ramette de 500 feuilles', 'BUR',      'ramette', 'carton', 5,  20, 100, '07', 45, 3000),
+  (2, 'Stylo à bille bleu',                 'BUR',      'pièce',   'boîte',  50, 50, 500, '08', 180, 100),
+  (3, 'Registre 200 pages',                 'BUR',      'pièce',   null,     1,  10, 60,  '07', 24, 2500),
+  (4, 'Eau de Javel, bidon de 5 litres',    'ENT',    'bidon',   'carton', 4,  10, 60,  '05', 32, 3500),
+  (5, 'Savon liquide, bidon de 5 litres',   'ENT',    'bidon',   'carton', 4,  8,  40,  '05', 18, 4500),
+  (6, 'Sac poubelle 100 litres',            'ENT',    'pièce',   'rouleau', 10, 100, 1000, '05', 420, 75),
+  (7, 'Toner noir pour imprimante',         'INF',          'pièce',   null,     1,  4,  15,  '08', 3, 38000),
+  (8, 'Drap de lit une place',              'LIN',       'pièce',   null,     1,  20, 120, '06', 64, 5500),
+  (9, 'Ampoule LED 12 W',                   'MAT', 'pièce',   null,     1,  15, 80,  '06', 0, 1500);
+insert into public.store_items (organization_id, kind, category_id, name, unit_label, purchase_unit, units_per_purchase_unit,
                                 critical_level, maximum_level, created_by)
-select '00000000-0000-4000-8000-000000000001', 'GENERAL', category, name, unit, pack, per_pack, critical, maximum,
-       '00000000-0000-4000-8000-000000001022'
-from seed_store order by n;
+select c.organization_id, 'GENERAL', c.id, s.name, s.unit, s.pack, s.per_pack, s.critical, s.maximum, '00000000-0000-4000-8000-000000001022'
+from seed_store s join public.store_categories c on c.code = s.category and c.organization_id = '00000000-0000-4000-8000-000000000001' order by s.n;
 update public.store_items i set critical_level = v.critical, maximum_level = v.maximum
 from (values ('SERING-5', 1000, 10000), ('PERF-SET', 200, 2000), ('RL-500', 100, 1000)) as v (code, critical, maximum)
 join public.pharmacy_products p on p.code = v.code

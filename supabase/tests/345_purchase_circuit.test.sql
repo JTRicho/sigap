@@ -98,9 +98,10 @@ end;
 $$;
 
 -- Articles du magasin pour l'essai : l'un au seuil, l'autre au-dessus.
-insert into public.store_items (organization_id, kind, category, name, unit_label, purchase_unit, units_per_purchase_unit, critical_level, maximum_level)
-select organization_id, 'GENERAL', 'OFFICE', v.name, 'ramette', 'carton', 5, v.critical, v.maximum
-from public.facilities, (values ('Papier essai', 10, 40), ('Stylos essai', 0, null)) v (name, critical, maximum) where id = pg_temp.fac();
+insert into public.store_items (organization_id, kind, category_id, name, unit_label, purchase_unit, units_per_purchase_unit, critical_level, maximum_level)
+select f.organization_id, 'GENERAL', c.id, v.name, 'ramette', 'carton', 5, v.critical, v.maximum
+from public.facilities f join public.store_categories c on c.organization_id = f.organization_id and c.code = 'BUR',
+     (values ('Papier essai', 10, 40), ('Stylos essai', 0, null)) v (name, critical, maximum) where f.id = pg_temp.fac();
 update public.store_items set critical_level = 100, maximum_level = 1000 where product_id = pg_temp.prod('IBU-400');
 
 set local role authenticated;

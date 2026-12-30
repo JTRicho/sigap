@@ -156,8 +156,9 @@ create function pg_temp.left_units(p_notes text) returns text language sql secur
   from public.purchase_order_items i where i.purchase_order_id = (pg_temp.bc(p_notes)).id
 $$;
 grant execute on all functions in schema pg_temp to authenticated;
-insert into public.store_items (organization_id, kind, category, name, unit_label, purchase_unit, units_per_purchase_unit, critical_level)
-select organization_id, 'GENERAL', 'OFFICE', 'Papier essai', 'ramette', 'carton', 5, 10 from public.facilities where id = pg_temp.fac();
+insert into public.store_items (organization_id, kind, category_id, name, unit_label, purchase_unit, units_per_purchase_unit, critical_level)
+select f.organization_id, 'GENERAL', c.id, 'Papier essai', 'ramette', 'carton', 5, 10
+from public.facilities f join public.store_categories c on c.organization_id = f.organization_id and c.code = 'BUR' where f.id = pg_temp.fac();
 
 -- Droits ----------------------------------------------------------------------------------
 select is((select array_agg(r.code::text) from role_permissions rp join roles r on r.id = rp.role_id join permissions p on p.id = rp.permission_id

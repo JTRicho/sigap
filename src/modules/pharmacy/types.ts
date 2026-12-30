@@ -85,6 +85,8 @@ export interface ProductInput {
   maximumStock: number | null
   status: ProductStatus
   statusReason: string
+  /** Pourquoi le conditionnement d'achat ou son contenu change. */
+  changeReason: string
   expectedUpdatedAt: string | null
   /** Produit du répertoire national (ABMed) dont vient la fiche. */
   nationalProductId: string | null

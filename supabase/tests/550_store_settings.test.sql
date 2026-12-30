@@ -65,7 +65,7 @@ set local role authenticated;
 -- Droits ----------------------------------------------------------------------------------
 select pg_temp.login('1015');
 select throws_ok($$select pg_temp.add('MAG01', 2, 'X', 'x')$$, '42501', null, 'le pharmacien ne crée pas d''emplacement');
-select throws_ok($$select * from public.store_settings_history(pg_temp.fac())$$, '42501', null, 'ni ne lit l''historique');
+select throws_ok($$select * from public.store_settings_history(pg_temp.fac(), 'LOCATIONS')$$, '42501', null, 'ni ne lit leur historique');
 select is((select count(*)::int from public.store_locations), 0, 'ni ne voit les emplacements');
 select pg_temp.login('1012');
 select throws_ok($$select public.save_store_code_rules(pg_temp.fac(), '[]', 'x')$$, '42501', null, 'le directeur financier ne règle pas les codes');

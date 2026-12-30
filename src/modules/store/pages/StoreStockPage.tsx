@@ -11,7 +11,7 @@ import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { fold } from '@/modules/purchasing/components/purchasingChecks'
 import { useStoreNeeds } from '@/modules/purchasing/hooks/usePurchasing'
 import { StorePage } from '../components/Parts'
-import { categoryLabel, restockText, toRestock } from '../components/storeDisplay'
+import { categoryLabel, categoryOptions, inCategory, restockText, toRestock } from '../components/storeDisplay'
 import { useStock } from '../hooks/useStore'
 import type { StockRow } from '../types'
 
@@ -38,6 +38,37 @@ function Alerts({ r }: { r: StockRow }) {
   )
 }
 
+/** Le même stock, additionné par catégorie ; un clic filtre la liste. */
+function ByCategory({ rows, chosen, onChoose }: { rows: StockRow[]; chosen: string; onChoose: (category: string) => void }) {
+  const groups = [...new Set(rows.map((r) => r.category))].map((name) => {
+    const inside = rows.filter((r) => r.category === name && r.status !== 'WITHDRAWN')
+    return { name, count: inside.length, critical: inside.filter((r) => r.at_critical).length, value: inside.reduce((sum, r) => sum + r.stock_value, 0) }
+  }).filter((g) => g.count > 0).sort((a, b) => b.value - a.value)
+  const top = Math.max(1, ...groups.map((g) => g.value))
+  if (groups.length < 2) return null
+  return (
+    <details className="rounded-sm border border-slate-200 px-3 py-2 text-sm">
+      <summary className="cursor-pointer font-semibold text-(--mod)">Stock par catégorie</summary>
+      <table className="mt-2 w-full max-w-4xl text-left">
+        <thead className="text-xs text-slate-600"><tr>
+          <th className="py-1 pr-3 font-medium">Catégorie</th><th className="py-1 pr-3 text-right font-medium">Articles</th><th className="py-1 pr-3 text-right font-medium">Au seuil critique</th>
+          <th className="py-1 pr-3 text-right font-medium">Valeur</th><th className="w-1/4 py-1" aria-hidden="true" />
+        </tr></thead>
+        <tbody>
+          {groups.map((g) => (
+            <tr key={g.name} className="border-t border-slate-100">
+              <td className="py-1 pr-3"><button type="button" aria-pressed={chosen === g.name} className="text-left text-(--mod) underline aria-pressed:font-semibold" onClick={() => onChoose(chosen === g.name ? '' : g.name)}>{g.name}</button></td>
+              <td className="py-1 pr-3 text-right tabular-nums">{g.count}</td><td className="py-1 pr-3 text-right tabular-nums">{g.critical || '—'}</td>
+              <td className="py-1 pr-3 text-right whitespace-nowrap tabular-nums">{formatFcfa(g.value)}</td>
+              <td className="py-1" aria-hidden="true"><div className="h-2 bg-(--mod)" style={{ width: `${(g.value / top) * 100}%` }} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
+  )
+}
+
 /** Accueil du magasin : l'état du stock, article par article, avec les seuils critiques atteints. */
 export function StoreStockPage() {
   const { user } = useAuth()
@@ -57,8 +88,10 @@ export function StoreStockPage() {
   // Un compteur du tableau de bord ouvre son filtre (`?filtre=`).
   const [filter, setFilter] = useState(FILTERS.find((f) => f.key === params.get('filtre'))?.key ?? 'all')
   const [kind, setKind] = useState('')
+  const [category, setCategory] = useState('')
   const [search, setSearch] = useState('')
-  const rows = useMemo(() => (stock.data ?? []).filter((r) => !kind || r.kind === kind), [stock.data, kind])
+  const ofKind = useMemo(() => (stock.data ?? []).filter((r) => !kind || r.kind === kind), [stock.data, kind])
+  const rows = useMemo(() => ofKind.filter((r) => inCategory(r, category)), [ofKind, category])
   const q = fold(search.trim())
   const test = FILTERS.find((f) => f.key === filter)?.test ?? (() => true)
   const shown = rows.filter((r) => test(r) && (!q || fold(`${r.name} ${r.code ?? ''}`).includes(q)))
@@ -90,9 +123,11 @@ export function StoreStockPage() {
             onChange={(e) => setSearch(e.target.value)} />
           <SelectField label="Type d’article" className="w-64" value={kind} placeholder="Tous"
             options={[{ value: 'MEDICAL', label: 'Articles médicaux' }, { value: 'GENERAL', label: 'Articles non médicaux' }]}
-            onChange={(e) => setKind(e.target.value)} />
+            onChange={(e) => { setKind(e.target.value); setCategory('') }} />
+          <SelectField label="Catégorie" className="w-64" value={category} placeholder="Toutes" options={categoryOptions(ofKind)} onChange={(e) => setCategory(e.target.value)} />
           {canManage && <Button variant="module" icon="plus" onClick={() => navigate('/magasin/articles/nouveau')}>Nouvelle fourniture</Button>}
         </div>
+        <ByCategory rows={ofKind} chosen={category} onChoose={setCategory} />
         {stock.isPending ? <p className="text-slate-600">Chargement…</p>
           : stock.isError ? <p role="alert" className="text-red-800">{stock.error.message}</p>
             : shown.length === 0 ? <p className="text-slate-600">{stock.data.length === 0 ? 'Aucun article pour l’instant.' : 'Aucun article ne correspond.'}</p> : (
@@ -117,7 +152,7 @@ export function StoreStockPage() {
                         <div className="text-xs text-slate-600">{[r.code, r.stock_places ?? r.location_code].filter(Boolean).join(' · ')}</div>
                         {r.quantity_to_put_away > 0 && <div className="text-xs text-amber-900">à ranger : {formatQty(r.quantity_to_put_away, r.unit_label)}</div>}
                       </td>
-                      <td className="py-1.5 pr-3">{categoryLabel(r.kind, r.category)}</td>
+                      <td className="py-1.5 pr-3">{categoryLabel(r)}</td>
                       <td className="py-1.5 pr-3 text-right font-medium tabular-nums">
                         {formatQty(r.quantity_available, r.unit_label)}
                         {r.at_critical && toRestock(r) > 0 && <div className="text-xs font-normal text-slate-600">à commander : {restockText(r)}</div>}

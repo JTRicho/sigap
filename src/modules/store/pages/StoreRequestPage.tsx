@@ -13,6 +13,7 @@ import { LinkItemForm } from '../components/LinkItemForm'
 import { ServeForm } from '../components/ServeForm'
 import { forWhom, withinCancelDays } from '../components/storeDisplay'
 import { TransferForm } from '../components/TransferForm'
+import { countedText } from '../components/units'
 import { useAvailability, useCancelHandover, useEndRequest, useRequest } from '../hooks/useStore'
 import type { Destination, Handover, RequestDetail } from '../types'
 
@@ -101,7 +102,7 @@ function Detail({ detail }: { detail: RequestDetail }) {
       </dl>
       {r.ended_at && <p role="status" className="text-sm">Terminée le {formatDayTime(r.ended_at)} par {r.ended_by_name ?? '—'} : {r.end_reason}</p>}
 
-      {canReceive && transit.map((h) => <TransferForm key={h.id} handover={h} />)}
+      {canReceive && transit.map((h) => <TransferForm key={h.id} handover={h} items={items} />)}
 
       <table className="w-full max-w-5xl text-left text-sm">
         <thead><tr className="border-b border-slate-200 text-slate-600">
@@ -115,8 +116,8 @@ function Detail({ detail }: { detail: RequestDetail }) {
                 {!i.item_id && serves && availability.data && <button type="button" className="text-(--mod) underline" onClick={() => setLinking(i.id)}>Rattacher à une fiche…</button>}
                 {i.note && <div className="text-xs text-slate-600">{i.note}</div>}
               </td>
-              <td className={`${TD} text-right`}>{formatQty(i.quantity_requested, i.unit_label)}</td>
-              <td className={`${TD} text-right`}>{formatQty(i.quantity_served, i.unit_label)}</td>
+              <td className={`${TD} text-right`}>{countedText(i.quantity_requested, i.unit_label, i.asked_unit, i.asked_factor)}</td>
+              <td className={`${TD} text-right`}>{countedText(i.quantity_served, i.unit_label, i.asked_unit, i.asked_factor)}</td>
             </tr>
           ))}
         </tbody>

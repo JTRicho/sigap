@@ -2,9 +2,11 @@ import { useState } from 'react'
 import { Button } from '@/core/ui/Button'
 import { SelectField } from '@/core/ui/SelectField'
 import { TextField } from '@/core/ui/TextField'
+import { fold } from '@/modules/purchasing/components/purchasingChecks'
+import { useUnits } from '@/modules/store/hooks/useStoreSettings'
 import { useSaveProduct } from '../hooks/usePharmacy'
 import type { ProductCategory, ProductInput, ProductRow, ProductStatus } from '../types'
-import { CATEGORY_LABELS, PRODUCT_STATUS_LABELS } from './pharmacyDisplay'
+import { CATEGORY_LABELS, formatQty, PRODUCT_STATUS_LABELS } from './pharmacyDisplay'
 import { checkProduct } from './pharmacyChecks'
 import { ServiceError } from '@/core/data/serviceError'
 
@@ -31,6 +33,7 @@ function initial(p: ProductRow | null, draft?: Partial<ProductInput>): ProductIn
     maximumStock: p?.maximum_stock ?? null,
     status: (p?.status as ProductStatus | undefined) ?? 'ACTIVE',
     statusReason: p?.status_reason ?? '',
+    changeReason: '',
     expectedUpdatedAt: p?.updated_at ?? null,
     nationalProductId: p?.national_product_id ?? null,
     ...draft,
@@ -57,12 +60,19 @@ export function ProductForm({ product, draft, locked, onCancel, onSaved }: {
   onSaved: (product: ProductRow) => void
 }) {
   const save = useSaveProduct()
+  // Suggestions : la liste d'unités commune avec le magasin. Une unité nouvelle s'y ajoute à l'enregistrement.
+  const units = useUnits()
   const [v, setV] = useState<ProductInput>(() => initial(product, draft))
   const [minText, setMinText] = useState(String(v.minimumStock))
   const [maxText, setMaxText] = useState(v.maximumStock == null ? '' : String(v.maximumStock))
   const [packText, setPackText] = useState(draft && draft.unitsPerPurchaseUnit === undefined ? '' : String(v.unitsPerPurchaseUnit))
   const [error, setError] = useState<string | null>(null)
   const busy = save.isPending
+  const pack = (unit: string, count: number) => (unit.trim() ? `1 ${unit.trim()} = ${formatQty(count, v.dispensingUnit)}` : 'aucun conditionnement')
+  const [oldPack] = useState(product?.purchase_unit ? { unit: product.purchase_unit, count: product.units_per_purchase_unit } : null)
+  const packChanged = oldPack !== null && (fold(v.purchaseUnit.trim()) !== fold(oldPack.unit) || (intOrNull(packText) ?? 1) !== oldPack.count)
+  const known = (name: string) => !name.trim() || !units.data?.length || units.data.some((u) => fold(u.name) === fold(name.trim()))
+  const newUnits = [...new Set([v.dispensingUnit, v.purchaseUnit])].filter((name) => !known(name))
   const set = <K extends keyof ProductInput>(key: K, value: ProductInput[K]) => setV((old) => ({ ...old, [key]: value }))
 
   return (
@@ -78,6 +88,7 @@ export function ProductForm({ product, draft, locked, onCancel, onSaved }: {
         }
         // Fiche proposée dont la boîte n'a pas été comprise : jamais « 1 » sans que le pharmacien l'ait dit.
         const problem = checkProduct(input)
+          ?? (packChanged && !v.changeReason.trim() ? 'Indiquez pourquoi le conditionnement d’achat change.' : null)
           ?? (draft && packText.trim() === '' ? 'Indiquez le nombre d’unités par conditionnement d’achat (1 si le produit s’achète à l’unité).' : null)
         setError(problem)
         if (!problem) save.mutateAsync(input).then(onSaved, () => undefined)
@@ -98,10 +109,10 @@ export function ProductForm({ product, draft, locked, onCancel, onSaved }: {
           onChange={(e) => set('form', e.target.value)} />
         <TextField label="Dosage" value={v.strength} maxLength={50} disabled={busy || locked} placeholder="ex. 500 mg"
           onChange={(e) => set('strength', e.target.value)} />
-        <TextField label="Unité de délivrance" value={v.dispensingUnit} maxLength={30} disabled={busy || locked}
+        <TextField label="Unité de délivrance" list="unites-connues" value={v.dispensingUnit} maxLength={30} disabled={busy || locked}
           placeholder="ex. comprimé, ampoule, flacon" onChange={(e) => set('dispensingUnit', e.target.value)} />
-        <TextField label="Conditionnement d’achat" value={v.purchaseUnit} maxLength={30} disabled={busy}
-          placeholder="ex. boîte de 100" onChange={(e) => set('purchaseUnit', e.target.value)} />
+        <TextField label="Conditionnement d’achat" list="unites-connues" value={v.purchaseUnit} maxLength={30} disabled={busy}
+          placeholder="ex. boîte" onChange={(e) => set('purchaseUnit', e.target.value)} />
         <TextField label="Unités par conditionnement" inputMode="numeric" value={packText} disabled={busy}
           onChange={(e) => setPackText(e.target.value.replace(/[^0-9]/g, ''))} />
         <TextField label="Conservation" value={v.storageConditions} maxLength={200} disabled={busy}
@@ -116,6 +127,16 @@ export function ProductForm({ product, draft, locked, onCancel, onSaved }: {
           Délivré seulement sur prescription
         </label>
       </div>
+      <datalist id="unites-connues">{(units.data ?? []).filter((u) => u.is_active).map((u) => <option key={u.id} value={u.name} />)}</datalist>
+      {newUnits.length > 0 && (
+        <p className="text-sm text-amber-900">{newUnits.map((n) => `« ${n.trim()} »`).join(' et ')} : pas encore dans la liste des unités. Vérifiez l’orthographe ; en enregistrant, vous l’y ajoutez.</p>
+      )}
+      {packChanged && oldPack && (
+        <div role="group" aria-label="Changement de conditionnement" className="space-y-2 rounded-sm border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          <p>{pack(oldPack.unit, oldPack.count)} → <strong>{pack(v.purchaseUnit, intOrNull(packText) ?? 1)}</strong>. Cela vaut pour les prochains achats et les prochaines entrées ; le stock déjà compté ne change pas. Les autres conditionnements du produit ne suivent pas : vérifiez-les ensuite dans « Classement et unités ».</p>
+          <TextField label="Pourquoi ce changement" value={v.changeReason} maxLength={300} disabled={busy} placeholder="ex. le fournisseur livre des boîtes de 50" onChange={(e) => set('changeReason', e.target.value)} />
+        </div>
+      )}
       {locked && (
         <p className="text-xs text-slate-600">
           Ce produit a déjà du stock : sa catégorie, sa forme, son dosage et son unité ne changent plus. Pour un autre conditionnement, créez un autre produit.

@@ -1,7 +1,7 @@
 import { parseExpiry } from '@/modules/pharmacy/components/pharmacyChecks'
 import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { parseWhole } from '@/modules/purchasing/components/purchasingChecks'
-import type { DeliveryItem, HandoverLine, ItemInput, Outcome, StoreRequestItemRow } from '../types'
+import type { Counted, DeliveryItem, HandoverLine, ItemInput, Outcome, StoreRequestItemRow } from '../types'
 
 // Ce que la base refuserait, dit avant l'envoi. Chaque contrôle rend le premier problème, ou null.
 
@@ -14,10 +14,10 @@ export function checkLevels(critical: string, maximum: string): string | null {
   return m > c ? null : 'Le stock maximum doit dépasser le seuil critique.'
 }
 
-export function checkItem(v: Pick<ItemInput, 'name' | 'category' | 'unitLabel' | 'purchaseUnit' | 'withdrawn' | 'statusReason'>, perPack: string): string | null {
+export function checkItem(v: Pick<ItemInput, 'name' | 'categoryId' | 'unitLabel' | 'purchaseUnit' | 'withdrawn' | 'statusReason'>, perPack: string): string | null {
   if (!v.name.trim()) return 'Indiquez le nom de l’article.'
-  if (!v.category) return 'Choisissez la catégorie.'
-  if (!v.unitLabel.trim()) return 'Indiquez l’unité dans laquelle le stock se compte (pièce, ramette, flacon…).'
+  if (!v.categoryId) return 'Choisissez la catégorie.'
+  if (!v.unitLabel.trim()) return 'Choisissez l’unité dans laquelle le stock se compte (pièce, ramette, flacon…).'
   const n = parseWhole(perPack)
   if (v.purchaseUnit.trim() && (n == null || n < 1 || n > 100_000)) return 'Indiquez combien d’unités contient le conditionnement d’achat.'
   if (v.withdrawn && !v.statusReason.trim()) return 'Indiquez pourquoi cet article est retiré.'
@@ -30,7 +30,8 @@ export interface ReceiptLineDraft {
   batchNumber: string
   expiry: string
   quantity: string
-  inPacks: boolean
+  /** Conditionnement compté, avec le contenu vu au moment du choix ; null : l'unité de l'article. */
+  counted: Counted | null
   cost: string
   /** Absent : l'emplacement principal de l'article ; vide : à ranger plus tard. */
   locationId?: string
@@ -40,7 +41,6 @@ export interface ReceiptItem {
   item_id: string
   name: string
   kind: string
-  units_per_purchase_unit: number
 }
 
 export function receiptLineIssue(line: ReceiptLineDraft, items: ReceiptItem[], today: string): string | null {
@@ -115,6 +115,8 @@ export interface RequestLineDraft {
   free: boolean
   description: string
   unitLabel: string
+  /** Unité de distribution comptée, avec le contenu vu au moment du choix ; null : l'unité de l'article. */
+  counted: Counted | null
   quantity: string
   note: string
 }
@@ -157,7 +159,7 @@ export function checkTransfer(lines: HandoverLine[], drafts: Record<string, Tran
   for (const l of lines) {
     const d = drafts[l.movement_id]
     const accepted = d ? parseWhole(d.accepted) : null
-    if (accepted == null || accepted > l.quantity) return `${l.name}, lot ${l.batch_number} : indiquez la quantité acceptée, de 0 à ${l.quantity}.`
+    if (accepted == null || accepted > l.quantity) return `${l.name}, lot ${l.batch_number} : indiquez la quantité acceptée, de 0 à ${formatQty(l.quantity, l.unit_label)}.`
     if (accepted > 0 && !l.usable) return `${l.name}, lot ${l.batch_number} : ce lot est bloqué, rappelé ou périmé, refusez-le (0 accepté).`
     if (accepted < l.quantity && !d.outcome) return `${l.name}, lot ${l.batch_number} : dites ce qu’il en est du reste (abîmé, manquant, rendu).`
     if (accepted < l.quantity && !d.reason.trim()) return `${l.name}, lot ${l.batch_number} : expliquez en quelques mots pourquoi une partie est refusée.`

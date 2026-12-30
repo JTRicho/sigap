@@ -13,10 +13,15 @@ import { StoreDestinationsPage } from './pages/StoreDestinationsPage'
 import { StoreHistoryPage } from './pages/StoreHistoryPage'
 import { StoreLocationLabelsPage } from './pages/StoreLocationLabelsPage'
 import { StoreLocationsPage } from './pages/StoreLocationsPage'
+import { StoreCategoriesPage } from './pages/StoreCategoriesPage'
+import { StoreItemUnitsPage } from './pages/StoreItemUnitsPage'
+import { StoreUnitsPage } from './pages/StoreUnitsPage'
 import { StoreSettingsPage } from './pages/StoreSettingsPage'
 
 const only = (code: string, what: string, page: ReactNode) => <RequirePermission anyOf={[code]} what={what}>{page}</RequirePermission>
 const settings = (page: ReactNode) => only('store.manage_settings', 'les paramètres du magasin', page)
+/** Tenus par le magasinier pour les fournitures, par le pharmacien pour les produits médicaux. */
+const lists = (page: ReactNode) => <RequirePermission anyOf={['store.manage_settings', 'pharmacy.manage_catalog']} what="les unités et les catégories">{page}</RequirePermission>
 const view = (page: ReactNode) => only('store.view', 'le stock du magasin', page)
 
 /** Routes du module Magasin (sous /magasin). Une demande s'ouvre aussi pour qui l'a faite et pour la pharmacie. */
@@ -35,7 +40,10 @@ export const storeRoutes: RouteObject = {
     { path: 'parametres', element: settings(<StoreSettingsPage />) },
     { path: 'parametres/emplacements', element: settings(<StoreLocationsPage />) },
     { path: 'parametres/etiquettes', element: settings(<StoreLocationLabelsPage />) },
-    { path: 'parametres/historique', element: settings(<StoreHistoryPage />) },
+    { path: 'parametres/historique', element: lists(<StoreHistoryPage />) },
+    { path: 'parametres/unites', element: lists(<StoreUnitsPage />) },
+    { path: 'parametres/unites/:itemId', element: lists(<StoreItemUnitsPage />) },
+    { path: 'parametres/categories', element: lists(<StoreCategoriesPage />) },
     {
       path: 'parametres/destinations',
       element: <RequirePermission anyOf={['store.manage_settings', 'admin.manage_settings']} what="les destinations du magasin"><StoreDestinationsPage /></RequirePermission>,

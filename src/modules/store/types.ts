@@ -12,8 +12,14 @@ export type StoreHandoverRow = Tables['store_handovers']['Row']
 export type StoreMovementRow = Tables['store_movements']['Row']
 export type StoreSupplier = Omit<Functions['store_suppliers']['Returns'][number], 'authorization_expires_on'> & { authorization_expires_on: string | null }
 
-export type StockRow = Omit<Functions['store_stock']['Returns'][number], 'location_code' | 'stock_places'> & { location_code: string | null; stock_places: string | null }
-export type AvailabilityRow = Functions['store_availability']['Returns'][number]
+type StockNulls = 'location_code' | 'stock_places' | 'subcategory' | 'purchase_unit' | 'issue_unit' | 'consumption_unit'
+type StockResult = Functions['store_stock']['Returns'][number]
+export type StockRow = Omit<StockResult, StockNulls | 'units'> & { [K in StockNulls]: string | null } & { units: ItemUnit[] }
+type AvailabilityResult = Functions['store_availability']['Returns'][number]
+export type AvailabilityRow = Omit<AvailabilityResult, 'subcategory' | 'issue_unit'> & { subcategory: string | null; issue_unit: string | null }
+
+/** Ce que vaut une autre unité pour un article : 1 carton = 1000 gants ; `smaller`, l'inverse : 1 flacon = 500 millilitres. */
+export interface ItemUnit { unit: string; units: number; smaller: boolean }
 export type Receiver = Functions['store_receivers']['Returns'][number]
 export type PharmacyNeed = Functions['pharmacy_store_needs']['Returns'][number]
 export type HandoverLine = Omit<Functions['store_handover_lines']['Returns'][number], 'location_code'> & { location_code?: string | null }
@@ -96,7 +102,7 @@ export interface ItemDetail {
 export interface ItemInput {
   id: string | null
   name: string
-  category: string
+  categoryId: string
   unitLabel: string
   purchaseUnit: string
   unitsPerPurchaseUnit: number
@@ -115,12 +121,15 @@ export interface LevelsInput {
   expectedUpdatedAt: string
 }
 
+export type Counted = Pick<ItemUnit, 'unit' | 'units'>
+
 export interface ReceiptLineInput {
   itemId: string
   batchNumber: string | null
   expiryDate: string | null
   quantity: number
-  inPacks: boolean
+  /** Conditionnement dans lequel la quantité et le coût sont donnés, avec le contenu affiché ; null : l'unité de l'article. */
+  counted: Counted | null
   cost: number | null
   /** Où l'article est rangé ; null : à ranger plus tard. */
   locationId: string | null
@@ -183,7 +192,7 @@ export interface SubmitInput {
   serviceId: string | null
   priority: Priority
   reason: string
-  lines: { itemId: string | null; description: string; unitLabel: string; quantity: number; note: string }[]
+  lines: { itemId: string | null; description: string; unitLabel: string; quantity: number; counted: Counted | null; note: string }[]
   requestId: string
 }
 
@@ -254,7 +263,7 @@ export interface DestinationInput {
   expectedUpdatedAt: string | null
 }
 
-export type HistorySection = 'LOCATIONS' | 'CODE_RULES' | 'ITEM_LOCATIONS' | 'DESTINATIONS' | 'ITEMS'
+export type HistorySection = 'LOCATIONS' | 'CODE_RULES' | 'ITEM_LOCATIONS' | 'DESTINATIONS' | 'ITEMS' | 'UNITS' | 'CATEGORIES'
 export interface HistoryChange {
   field: string
   before: string | number | boolean | null
@@ -278,7 +287,54 @@ export interface HistoryFilter {
   to: string
 }
 
-/** Activer ou désactiver un emplacement ou une destination. */
+export type UnitRow = Tables['store_units']['Row']
+export type CategoryRow = Tables['store_categories']['Row']
+export type CategoryKind = 'MEDICAL' | 'GENERAL'
+
+export interface UnitInput { id: string | null; name: string; description: string; expectedUpdatedAt: string | null }
+
+export interface CategoryInput {
+  id: string | null
+  kind: CategoryKind
+  parentId: string
+  code: string
+  name: string
+  description: string
+  expectedUpdatedAt: string | null
+}
+
+/** Unités d'un article, telles que réglées, et celles d'avant. */
+export interface ItemSheet {
+  item_id: string
+  product_id: string | null
+  kind: CategoryKind
+  name: string
+  status: string
+  updated_at: string
+  unit_label: string
+  purchase_unit: string | null
+  issue_unit: string | null
+  consumption_unit: string | null
+  category_id: string
+  can_edit: boolean
+  /** Il y a déjà du stock ou des demandes, ou c'est un produit de la pharmacie. */
+  unit_locked: boolean
+  units: ItemUnit[]
+  past: { text: string; from: string; to: string }[]
+}
+
+export interface ItemUnitsInput {
+  itemId: string
+  unitLabel: string
+  purchaseUnit: string
+  issueUnit: string
+  consumptionUnit: string
+  units: ItemUnit[]
+  reason: string
+  expectedUpdatedAt: string
+}
+
+/** Activer ou désactiver un réglage : emplacement, destination, unité, catégorie. */
 export interface ActiveInput {
   id: string
   active: boolean

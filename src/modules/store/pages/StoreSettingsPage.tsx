@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { useAuth } from '@/core/auth/useAuth'
 import { Icon, type IconName } from '@/core/ui/Icon'
 import { SettingsPage } from '../components/SettingsParts'
-import { useDestinations, useLocationCounts, useLocations } from '../hooks/useStoreSettings'
+import { useCategories, useDestinations, useLocationCounts, useLocations, useUnits } from '../hooks/useStoreSettings'
 
 function Card({ to, icon, title, status, children }: { to: string; icon: IconName; title: string; status?: ReactNode; children: ReactNode }) {
   return (
@@ -26,6 +26,8 @@ export function StoreSettingsPage() {
   const locations = useLocations(facilityId)
   const counts = useLocationCounts(facilityId)
   const destinations = useDestinations(facilityId)
+  const units = useUnits()
+  const categories = useCategories()
   const active = locations.data?.filter((l) => l.is_active).length
   const toPutAway = counts.data?.find((c) => c.location_id === null)?.item_count ?? 0
   const open = destinations.data?.filter((d) => d.store_destination).length
@@ -40,9 +42,15 @@ export function StoreSettingsPage() {
         <Card to="destinations" icon="building" title="Destinations" status={destinations.isError ? 'nombre indisponible' : open !== undefined && count(open, 'destination ouverte', 'destinations ouvertes')}>
           Les services qui reçoivent des articles du magasin, et leur responsable.
         </Card>
+        <Card to="unites" icon="grid" title="Unités et conditionnements" status={units.isError ? 'nombre indisponible' : units.data && count(units.data.filter((u) => u.is_active).length, 'unité', 'unités')}>
+          La liste des unités, et ce que contient chaque emballage : 1 carton = 10 boîtes.
+        </Card>
+        <Card to="categories" icon="folder" title="Catégories" status={categories.isError ? 'nombre indisponible' : categories.data && count(categories.data.filter((c) => c.is_active).length, 'catégorie', 'catégories')}>
+          Les catégories et sous-catégories des articles, médicaux et non médicaux.
+        </Card>
         <Card to="historique" icon="clipboard-check" title="Historique">Qui a changé un réglage, quand, et la valeur d’avant.</Card>
       </ul>
-      <p className="mt-5 max-w-5xl text-sm text-slate-600">Les unités, les catégories, les règles de stock, les lots, les motifs, les alertes et les inventaires s’ajouteront ici.</p>
+      <p className="mt-5 max-w-5xl text-sm text-slate-600">Les règles de stock, les lots, les motifs, les alertes et les inventaires s’ajouteront ici.</p>
     </SettingsPage>
   )
 }

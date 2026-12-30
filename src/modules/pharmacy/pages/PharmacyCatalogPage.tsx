@@ -70,7 +70,12 @@ export function PharmacyCatalogPage() {
               onSaved={(p) => navigate(`/pharmacie/produits/${p.id}`)} />
           </section>
         ) : (
-          <Button variant="module" icon="plus" onClick={() => setCreating(true)}>Nouveau produit</Button>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <Button variant="module" icon="plus" onClick={() => setCreating(true)}>Nouveau produit</Button>
+            <Link className="text-sm text-(--mod) underline" to="/magasin/parametres/categories">Catégories et sous-catégories</Link>
+            <Link className="text-sm text-(--mod) underline" to="/magasin/parametres/unites">Liste des unités</Link>
+            <Link className="text-sm text-(--mod) underline" to="/magasin/parametres/historique">Historique de ces réglages</Link>
+          </div>
         ))}
         <div className="max-w-md">
           <label htmlFor="catalog-search" className="mb-1 block text-sm font-semibold text-(--mod)">Rechercher un produit</label>

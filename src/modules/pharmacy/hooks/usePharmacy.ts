@@ -112,7 +112,12 @@ export function usePharmacists(facilityId: string, enabled: boolean) {
 
 export function useSaveProduct() {
   const invalidate = useInvalidate()
-  return useMutation({ mutationFn: service.saveProduct, onSettled: invalidate })
+  const queryClient = useQueryClient()
+  // La fiche du produit donne aussi son nom, son unité et sa catégorie au magasin.
+  return useMutation({ mutationFn: service.saveProduct, onSettled: () => {
+    void queryClient.invalidateQueries({ queryKey: ['store'] })
+    return invalidate()
+  } })
 }
 
 export function useNationalProducts(search: NationalProductSearch) {

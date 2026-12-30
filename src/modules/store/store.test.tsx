@@ -43,13 +43,13 @@ const PHARMACIEN: UserContext = { ...BASE, userId: 'u-ph', displayName: 'Dr Agos
 
 function stock(over: Partial<StockRow> = {}): StockRow {
   return {
-    item_id: 'i-pap', kind: 'GENERAL', category: 'OFFICE', code: '', name: 'Papier A4', unit_label: 'ramette', purchase_unit: 'carton', units_per_purchase_unit: 5,
+    item_id: 'i-pap', kind: 'GENERAL', category_id: 'c-bur', category: 'Fournitures de bureau', subcategory: null, code: '', name: 'Papier A4', unit_label: 'ramette', purchase_unit: 'carton', units_per_purchase_unit: 5, issue_unit: null, consumption_unit: null, units: [{ unit: 'carton', units: 5, smaller: false }],
     status: 'ACTIVE', location_code: 'MAG01-R001', stock_places: null, quantity_to_put_away: 0, critical_level: 10, maximum_level: 40, quantity_available: 8, quantity_blocked: 0, quantity_expired: 0,
     quantity_awaited: 0, next_expiry: '', at_critical: true, out_of_stock: false, expiring_soon: false, stock_value: 20000, updated_at: 'v1', ...over,
   }
 }
-const SAVON = stock({ item_id: 'i-sav', name: 'Savon liquide', category: 'CLEANING', unit_label: 'bidon', units_per_purchase_unit: 1, quantity_available: 30, at_critical: false })
-const GANTS = stock({ item_id: 'i-gan', name: 'Gants', kind: 'MEDICAL', category: 'CONSUMABLE', unit_label: 'paire', at_critical: false, units_per_purchase_unit: 50 })
+const SAVON = stock({ item_id: 'i-sav', name: 'Savon liquide', category: 'Produits d’entretien', unit_label: 'bidon', units_per_purchase_unit: 1, units: [], quantity_available: 30, at_critical: false })
+const GANTS = stock({ item_id: 'i-gan', name: 'Gants', kind: 'MEDICAL', category: 'Consommables', unit_label: 'paire', at_critical: false, units_per_purchase_unit: 50, units: [{ unit: 'carton', units: 50, smaller: false }] })
 
 function request(over: Partial<StoreRequest> = {}): StoreRequest {
   return {
@@ -62,7 +62,7 @@ function request(over: Partial<StoreRequest> = {}): StoreRequest {
 function item(over: Partial<StoreRequestItemRow> = {}): StoreRequestItemRow {
   return {
     id: 'ri1', organization_id: 'o1', store_request_id: 'r1', line_no: 1, item_id: 'i-pap', description: 'Papier A4', unit_label: 'ramette',
-    quantity_requested: 12, quantity_served: 0, note: null, created_at: '', created_by: null, updated_at: '', updated_by: null, ...over,
+    quantity_requested: 12, quantity_served: 0, asked_unit: null, asked_factor: null, note: null, created_at: '', created_by: null, updated_at: '', updated_by: null, ...over,
   }
 }
 const line = (over: Partial<HandoverLine> = {}): HandoverLine => ({
@@ -76,8 +76,8 @@ const handover = (over: Partial<Handover> = {}): Handover => ({
 })
 const detail = (over: Partial<RequestDetail> = {}): RequestDetail => ({ request: request(), items: [item()], handovers: [], ...over })
 const AVAILABLE: AvailabilityRow[] = [
-  { item_id: 'i-pap', category: 'OFFICE', name: 'Papier A4', unit_label: 'ramette', quantity_available: 8, quantity_awaited: 0 },
-  { item_id: 'i-sav', category: 'CLEANING', name: 'Savon liquide', unit_label: 'bidon', quantity_available: 30, quantity_awaited: 0 },
+  { item_id: 'i-pap', category: 'Fournitures de bureau', subcategory: null, issue_unit: null, units_per_issue_unit: 1, name: 'Papier A4', unit_label: 'ramette', quantity_available: 8, quantity_awaited: 0 },
+  { item_id: 'i-sav', category: 'Produits d’entretien', subcategory: null, issue_unit: null, units_per_issue_unit: 1, name: 'Savon liquide', unit_label: 'bidon', quantity_available: 30, quantity_awaited: 0 },
 ]
 
 const DELIVERY: StoreDelivery = {
@@ -111,6 +111,8 @@ beforeEach(() => {
     { id: 'l2', full_code: 'MAG01-R001', code: 'R001', name: 'Rayonnage 1', level: 3, parent_id: 'l1', is_active: true },
   ] as never)
   settings.listItemPlaces.mockResolvedValue([])
+  settings.listCategories.mockResolvedValue([])
+  settings.listUnits.mockResolvedValue([])
   settings.listPlannedPlaces.mockResolvedValue([])
   service.listSuppliers.mockResolvedValue([
     { id: 'sup-pap', name: 'Papeterie', status: 'PENDING', supplies_health_products: false, authorization_expires_on: null },
@@ -139,7 +141,7 @@ describe('contrôles', () => {
     expect(toRestock(stock({ quantity_available: 50 }))).toBe(0)
   })
   it('un produit médical entre avec son lot et une péremption à venir', () => {
-    const l: ReceiptLineDraft = { key: 'a', itemId: 'i-gan', batchNumber: '', expiry: '', quantity: '5', inPacks: false, cost: '' }
+    const l: ReceiptLineDraft = { key: 'a', itemId: 'i-gan', batchNumber: '', expiry: '', quantity: '5', counted: null, cost: '' }
     expect(receiptLineIssue(l, [GANTS], '2026-12-28')).toMatch(/lot/)
     expect(receiptLineIssue({ ...l, batchNumber: 'A', expiry: '11/2026' }, [GANTS], '2026-12-28')).toMatch(/périmé/)
     expect(receiptLineIssue({ ...l, batchNumber: 'A', expiry: '12/2026' }, [GANTS], '2026-12-28')).toBeNull()
@@ -165,7 +167,7 @@ describe('contrôles', () => {
     expect(check({ ...l, batchNumber: '', expiry: '' }, [], { ...gants, store_item_id: null })).toBeNull()
   })
   it('un article se demande une fois, ou se décrit', () => {
-    const l: RequestLineDraft = { key: 'a', itemId: 'i-pap', free: false, description: '', unitLabel: '', quantity: '2', note: '' }
+    const l: RequestLineDraft = { key: 'a', itemId: 'i-pap', free: false, description: '', unitLabel: '', counted: null, quantity: '2', note: '' }
     expect(requestLineIssue(l, [], AVAILABLE)).toBeNull()
     expect(requestLineIssue(l, [{ ...l, key: 'b' }], AVAILABLE)).toMatch(/déjà/)
     expect(requestLineIssue({ ...l, free: true }, [], AVAILABLE)).toMatch(/écrivez/)
@@ -310,6 +312,45 @@ describe('magasinier', () => {
     expect(screen.getByLabelText('Papier A4 (ramette)')).toHaveValue('5')
   })
 
+  it('remet dans l’unité de la demande, et envoie la quantité en unités de stock', async () => {
+    loginAs(MAGASINIER)
+    service.getRequest.mockResolvedValue(detail({ items: [item({ quantity_requested: 15, asked_unit: 'carton', asked_factor: 5 })] }))
+    service.getAvailability.mockResolvedValue([{ ...AVAILABLE[0], quantity_available: 40, issue_unit: 'carton', units_per_issue_unit: 5 }])
+    service.serveRequest.mockResolvedValue({ id: 'h1' } as never)
+    renderAt('/magasin/demandes/r1')
+    const form = await screen.findByRole('form', { name: 'Remettre au service' })
+    expect(screen.getByText('15 ramettes (3 cartons)')).toBeInTheDocument()
+    const quantity = within(form).getByLabelText('Papier A4 (carton)')
+    expect(quantity).toHaveValue('3')
+    await userEvent.clear(quantity)
+    await userEvent.type(quantity, '2')
+    expect(within(form).getByText('soit 10 ramettes')).toBeInTheDocument()
+    await waitFor(() => expect(within(form).getByLabelText('Personne qui reçoit')).toHaveValue('u-acc'))
+    await userEvent.click(within(form).getByRole('button', { name: 'Confirmer la remise' }))
+    await waitFor(() => expect(service.serveRequest).toHaveBeenCalled())
+    expect(service.serveRequest.mock.calls[0][0].items).toEqual([{ requestItemId: 'ri1', quantity: 10 }])
+  })
+  it('une boîte qui a changé de contenu depuis la demande se choisit avec son contenu', async () => {
+    loginAs(MAGASINIER)
+    service.getRequest.mockResolvedValue(detail({ items: [item({ quantity_requested: 15, asked_unit: 'carton', asked_factor: 5 })] }))
+    service.getAvailability.mockResolvedValue([{ ...AVAILABLE[0], quantity_available: 40, issue_unit: 'carton', units_per_issue_unit: 3 }])
+    renderAt('/magasin/demandes/r1')
+    const form = await screen.findByRole('form', { name: 'Remettre au service' })
+    expect(within(form).getByLabelText('Papier A4 (ramette)')).toHaveValue('15')
+    await userEvent.selectOptions(within(form).getByLabelText('Compté en'), 'cartons (3 ramettes)')
+    expect(within(form).getByLabelText('Papier A4 (carton)')).toHaveValue('5')
+    expect(within(form).getByRole('option', { name: 'cartons (5 ramettes)' })).toBeInTheDocument()
+  })
+  it('filtre le stock par catégorie', async () => {
+    loginAs(MAGASINIER)
+    service.getStock.mockResolvedValue([stock({ subcategory: 'Papeterie' }), SAVON, GANTS])
+    renderAt('/magasin')
+    expect(await screen.findByText('Fournitures de bureau › Papeterie', { selector: 'td' })).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Catégorie'), 'Fournitures de bureau')
+    expect(screen.queryByText('Savon liquide')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Papier A4' })).toBeInTheDocument()
+  })
+
   it('annule une remise mal notée', async () => {
     loginAs(MAGASINIER)
     service.getRequest.mockResolvedValue(detail({
@@ -331,6 +372,9 @@ describe('magasinier', () => {
     renderAt('/magasin/demandes/r1')
     await userEvent.click(await screen.findByRole('button', { name: 'Rattacher à une fiche…' }))
     await userEvent.selectOptions(screen.getByLabelText('Fiche de l’article'), 'i-sav')
+    // Demandé en pièces, tenu en bidons : la quantité se retape.
+    expect(screen.getByLabelText('Quantité demandée (bidon)')).toHaveValue('')
+    await userEvent.type(screen.getByLabelText('Quantité demandée (bidon)'), '2')
     await userEvent.click(screen.getByRole('button', { name: 'Rattacher' }))
     await waitFor(() => expect(service.linkRequestItem.mock.calls[0][0]).toEqual({ requestItemId: 'ri1', itemId: 'i-sav', quantity: 2 }))
   })
@@ -378,7 +422,7 @@ describe('magasinier', () => {
     await userEvent.selectOptions(within(form).getByLabelText('Fournisseur'), 'sup-pap')
     expect(within(article).queryByRole('option', { name: 'Gants' })).not.toBeInTheDocument()
     await userEvent.selectOptions(article, 'i-pap')
-    await userEvent.selectOptions(within(form).getByLabelText('Compté en'), 'packs')
+    await userEvent.selectOptions(within(form).getByLabelText('Compté en'), 'carton')
     await userEvent.type(within(form).getByLabelText('Quantité (en cartons)'), '4')
     await userEvent.type(within(form).getByLabelText(/Coût pour 1 carton/), '12 500')
     await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer l’entrée' }))
@@ -388,8 +432,30 @@ describe('magasinier', () => {
     expect(await within(form).findByText('Refusé par la base.')).toBeInTheDocument()
     expect(service.recordReceipt.mock.calls[0][0]).toMatchObject({
       kind: 'DELIVERY', supplierId: 'sup-pap', invoiceNumber: 'F-1',
-      lines: [{ itemId: 'i-pap', batchNumber: null, expiryDate: null, quantity: 4, inPacks: true, cost: 12500 }],
+      lines: [{ itemId: 'i-pap', batchNumber: null, expiryDate: null, quantity: 4, counted: { unit: 'carton', units: 5 }, cost: 12500 }],
     })
+  })
+
+  it('un carton changé pendant la saisie bloque l’envoi au lieu de devenir des ramettes', async () => {
+    loginAs(MAGASINIER)
+    service.recordReceipt.mockRejectedValue(new ServiceError('Le contenu a changé.', '22023'))
+    renderAt('/magasin/entrees/nouvelle')
+    const form = await screen.findByRole('form', { name: 'Nouvelle entrée' })
+    await userEvent.selectOptions(within(form).getByLabelText('Fournisseur'), 'sup-pap')
+    await userEvent.type(within(form).getByLabelText('N° de facture'), 'F-1')
+    await userEvent.selectOptions(within(form).getByLabelText('Article'), 'i-pap')
+    await userEvent.selectOptions(within(form).getByLabelText('Compté en'), 'carton')
+    await userEvent.type(within(form).getByLabelText('Quantité (en cartons)'), '3')
+    // Après le refus, le stock est relu : le carton contient maintenant 10 ramettes.
+    service.getStock.mockResolvedValue([stock({ units: [{ unit: 'carton', units: 10, smaller: false }] }), SAVON, GANTS])
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer l’entrée' }))
+    expect((await within(form).findAllByText(/a changé pour cet article/)).length).toBeGreaterThan(0)
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer l’entrée' }))
+    expect(service.recordReceipt).toHaveBeenCalledTimes(1)
+    await userEvent.selectOptions(within(form).getByLabelText('Compté en'), 'cartons (10 ramettes)')
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer l’entrée' }))
+    await waitFor(() => expect(service.recordReceipt).toHaveBeenCalledTimes(2))
+    expect(service.recordReceipt.mock.calls[1][0].lines[0]).toMatchObject({ quantity: 3, counted: { unit: 'carton', units: 10 } })
   })
 })
 
@@ -418,6 +484,22 @@ describe('demandeurs', () => {
     })
   })
 
+  it('un article se demande dans son unité de distribution', async () => {
+    loginAs(ACCUEIL)
+    service.getAvailability.mockResolvedValue([{ ...AVAILABLE[0], issue_unit: 'carton', units_per_issue_unit: 5 }])
+    service.submitRequest.mockResolvedValue({ id: 'r9' } as never)
+    renderAt('/demandes/nouvelle?type=fournitures')
+    const form = await screen.findByRole('form', { name: 'Nouvelle demande au magasin' })
+    await userEvent.selectOptions(within(form).getByLabelText('Service qui demande'), 's1')
+    await userEvent.type(within(form).getByLabelText('Pourquoi cette demande'), 'Mois')
+    await userEvent.selectOptions(within(form).getByLabelText('Article'), 'i-pap')
+    await userEvent.type(within(form).getByLabelText('Quantité (carton)'), '2')
+    expect(within(form).getByText(/vous demandez 10 ramettes/)).toBeInTheDocument()
+    await userEvent.click(within(form).getByRole('button', { name: 'Envoyer la demande' }))
+    await waitFor(() => expect(service.submitRequest).toHaveBeenCalled())
+    expect(service.submitRequest.mock.calls[0][0].lines).toMatchObject([{ itemId: 'i-pap', quantity: 2, counted: { unit: 'carton', units: 5 } }])
+  })
+
   it('le demandeur suit sa demande sans pouvoir la servir ni voir le stock', async () => {
     loginAs(ACCUEIL)
     renderAt('/magasin/demandes/r1')
@@ -444,7 +526,7 @@ describe('demandeurs', () => {
     const form = await screen.findByRole('form', { name: 'Contrôler l’envoi BSM-2026-000001' })
     await userEvent.click(within(form).getByRole('button', { name: 'Confirmer la réception' }))
     expect(within(form).getByRole('alert')).toHaveTextContent('quantité acceptée')
-    await userEvent.type(within(form).getByLabelText('Quantité acceptée'), '90')
+    await userEvent.type(within(form).getByLabelText(/^Quantité acceptée/), '90')
     await userEvent.selectOptions(within(form).getByLabelText('Le reste est'), 'DAMAGED')
     await userEvent.type(within(form).getByLabelText('Explication'), 'Boîte écrasée')
     await userEvent.dblClick(within(form).getByRole('button', { name: 'Confirmer la réception' }))
@@ -458,7 +540,7 @@ describe('demandeurs', () => {
 describe('réassort de la pharmacie', () => {
   it('part des produits sous leur stock minimum', async () => {
     loginAs(PHARMACIEN)
-    service.getAvailability.mockResolvedValue([{ item_id: 'i-gan', category: 'CONSUMABLE', name: 'Gants', unit_label: 'paire', quantity_available: 300, quantity_awaited: 0 }])
+    service.getAvailability.mockResolvedValue([{ item_id: 'i-gan', category: 'Consommables', subcategory: null, issue_unit: null, units_per_issue_unit: 1, name: 'Gants', unit_label: 'paire', quantity_available: 300, quantity_awaited: 0 }])
     service.listPharmacyNeeds.mockResolvedValue([
       { item_id: 'i-gan', name: 'Gants', unit_label: 'paire', minimum_stock: 200, quantity_available: 40, quantity_awaited: 0, suggested_quantity: 160 },
       { item_id: 'i-ser', name: 'Seringues', unit_label: 'seringue', minimum_stock: 100, quantity_available: 0, quantity_awaited: 100, suggested_quantity: 0 },

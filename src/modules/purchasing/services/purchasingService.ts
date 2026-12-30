@@ -231,7 +231,7 @@ export async function listServices(facilityId: string): Promise<ServiceOption[]>
 /** Produits de la pharmacie qu'on peut acheter. */
 export async function listHealthProducts(): Promise<HealthProduct[]> {
   const { data, error } = await getSupabase().from('pharmacy_products')
-    .select('id, name, code, dispensing_unit, purchase_unit, units_per_purchase_unit').eq('status', 'ACTIVE').order('name')
+    .select('id, name, code, category, dispensing_unit, purchase_unit, units_per_purchase_unit').eq('status', 'ACTIVE').order('name')
   if (error) throw toServiceError(error)
   return data
 }

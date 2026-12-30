@@ -8,9 +8,18 @@ import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
 import { useReceivers, useServeRequest } from '../hooks/useStore'
 import { useItemPlaces } from '../hooks/useStoreSettings'
-import type { AvailabilityRow, RequestDetail } from '../types'
+import type { AvailabilityRow, Counted, RequestDetail, StoreRequestItemRow } from '../types'
 import { pickPlan } from './locations'
 import { checkServe } from './storeChecks'
+import { UnitSelect } from './UnitSelect'
+import { countedText, sameCount, sameUnit, unitIssue } from './units'
+
+/** Unités dans lesquelles on peut remettre une ligne : celle de la demande, et l'unité de distribution d'aujourd'hui. */
+function serveUnits(i: StoreRequestItemRow, a: AvailabilityRow | undefined): Counted[] {
+  const asked = i.asked_unit && i.asked_factor && i.asked_factor > 1 ? [{ unit: i.asked_unit, units: i.asked_factor }] : []
+  const issue = a?.issue_unit && a.units_per_issue_unit > 1 ? [{ unit: a.issue_unit, units: a.units_per_issue_unit }] : []
+  return [...asked, ...issue.filter((u) => !sameCount(u, asked[0] ?? null))]
+}
 
 /** Remettre les articles à une personne du service, ou les envoyer à la pharmacie. */
 export function ServeForm({ detail, availability }: { detail: RequestDetail; availability: AvailabilityRow[] }) {
@@ -24,9 +33,20 @@ export function ServeForm({ detail, availability }: { detail: RequestDetail; ava
   const items = detail.items.filter((i) => i.item_id && i.quantity_served < i.quantity_requested)
   const places = useItemPlaces(request.facility_id, items.flatMap((i) => i.item_id ?? []))
   // Proposé tant que rien n'est saisi : un stock qui bouge change la proposition, pas la saisie.
-  const [typed, setValues] = useState<Record<string, string>>({})
-  const values: Record<string, string> = Object.fromEntries(items.map((i) => [i.id,
-    typed[i.id] ?? String(Math.min(i.quantity_requested - i.quantity_served, available.get(i.item_id ?? '') ?? 0))]))
+  const [typed, setTyped] = useState<Record<string, { counted: Counted | null; text: string }>>({})
+  const rows = items.map((item) => {
+    const units = serveUnits(item, availability.find((a) => a.item_id === item.item_id))
+    const proposed = Math.min(item.quantity_requested - item.quantity_served, available.get(item.item_id ?? '') ?? 0)
+    // Proposé dans l'unité de la demande quand le compte est rond ; si son contenu a changé depuis, on compte à l'unité.
+    const changed = units.length > 1 && sameUnit(units[0].unit, units[1].unit)
+    const usual = proposed > 0 && !changed && item.asked_unit && proposed % units[0]?.units === 0 ? units[0] : null
+    const entry = typed[item.id] ?? { counted: usual, text: String(usual ? proposed / usual.units : proposed) }
+    const counted = entry.counted
+    const n = parseWhole(entry.text)
+    return { item, units, proposed, entry, counted, value: n == null ? entry.text : String(n * (counted?.units ?? 1)) }
+  })
+  // En unités de stock, comme la base les attend.
+  const values: Record<string, string> = Object.fromEntries(rows.map((r) => [r.item.id, r.value]))
   const [receiver, setReceiver] = useState('')
   const [error, setError] = useState<string | null>(null)
   if (items.length === 0) {
@@ -45,7 +65,7 @@ export function ServeForm({ detail, availability }: { detail: RequestDetail; ava
     <form noValidate aria-label={pharmacy ? 'Envoyer à la pharmacie' : 'Remettre au service'} className="max-w-4xl space-y-3 rounded-sm border border-(--mod) p-3" onSubmit={(e) => {
       e.preventDefault()
       if (inFlight.current) return
-      const problem = checkServe(items, values, available) ?? (!pharmacy && !receivedBy ? 'Choisissez la personne qui reçoit les articles.' : null)
+      const problem = rows.map((r) => unitIssue(r.counted, r.units)).find((x) => x) ?? checkServe(items, values, available) ?? (!pharmacy && !receivedBy ? 'Choisissez la personne qui reçoit les articles.' : null)
       setError(problem)
       if (problem) return
       inFlight.current = true
@@ -64,15 +84,19 @@ export function ServeForm({ detail, availability }: { detail: RequestDetail; ava
           : 'Notez ce que vous remettez vraiment. Le reste pourra être remis plus tard.'}
       </p>
       <div className="space-y-2">
-        {items.map((i) => {
-          const plan = pickPlan(places.data ?? [], i.item_id, parseWhole(values[i.id] ?? '') ?? 0)
+        {rows.map(({ item: i, units, proposed, entry, counted }) => {
+          const quantity = parseWhole(values[i.id] ?? '') ?? 0
+          const plan = pickPlan(places.data ?? [], i.item_id, quantity)
           return (
           <div key={i.id} className="flex flex-wrap items-end gap-3">
-            <TextField label={`${i.description} (${i.unit_label})`} className="w-72" inputMode="numeric" value={values[i.id] ?? ''} disabled={busy}
-              onChange={(e) => setValues((v) => ({ ...v, [i.id]: numberInput(e.target.value) }))} />
+            <TextField label={`${i.description} (${counted?.unit ?? i.unit_label})`} className="w-72" inputMode="numeric" value={entry.text} disabled={busy}
+              onChange={(e) => { const text = numberInput(e.target.value); setTyped((v) => ({ ...v, [i.id]: { counted: entry.counted, text } })) }} />
+            <UnitSelect className="w-64" units={units} stockUnit={i.unit_label} value={counted} disabled={busy}
+              onChange={(unit) => setTyped((v) => ({ ...v, [i.id]: { counted: unit, text: String(Math.floor(proposed / (unit?.units ?? 1))) } }))} />
             <p className="pb-2 text-xs text-slate-600">
-              reste à remettre : {formatQty(i.quantity_requested - i.quantity_served, i.unit_label)} · au magasin : {formatQty(available.get(i.item_id ?? '') ?? 0, i.unit_label)}
-              {plan.length > 0 && <><br /><strong className="font-medium text-slate-900">À prendre : {plan.map((p) => `${p.quantity} ${p.code ? `à ${p.code}` : 'pas encore rangés'}${p.batch ? ` (lot ${p.batch})` : ''}`).join(', ')}</strong></>}
+              {counted && quantity > 0 && <><strong className="font-medium text-slate-900">soit {formatQty(quantity, i.unit_label)}</strong> · </>}
+              reste à remettre : {countedText(i.quantity_requested - i.quantity_served, i.unit_label, i.asked_unit, i.asked_factor)} · au magasin : {formatQty(available.get(i.item_id ?? '') ?? 0, i.unit_label)}
+              {plan.length > 0 && <><br /><strong className="font-medium text-slate-900">À prendre : {plan.map((p) => `${countedText(p.quantity, i.unit_label, counted?.unit, counted?.units)} ${p.code ? `à ${p.code}` : 'pas encore rangés'}${p.batch ? ` (lot ${p.batch})` : ''}`).join(', ')}</strong></>}
             </p>
           </div>
           )

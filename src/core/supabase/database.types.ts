@@ -8007,6 +8007,32 @@ isOneToOne: false
       referencedColumns: ["id","facility_id"]
     }
                   ]
+                },"store_categories": {
+                  Row: {
+                    "code": string,"created_at": string,"created_by": string | null,"description": string | null,"id": string,"is_active": boolean,"kind": string,"name": string,"organization_id": string,"parent_id": string | null,"product_category": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"is_active"?: boolean,"kind": string,"name": string,"organization_id": string,"parent_id"?: string | null,"product_category"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "code"?: string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"is_active"?: boolean,"kind"?: string,"name"?: string,"organization_id"?: string,"parent_id"?: string | null,"product_category"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "store_categories_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "store_categories_parent"
+      columns: ["parent_id","organization_id","kind"]
+isOneToOne: false
+      referencedRelation: "store_categories"
+      referencedColumns: ["id","organization_id","kind"]
+    }
+                  ]
                 },"store_code_rules": {
                   Row: {
                     "created_at": string,"created_by": string | null,"digits": number,"facility_id": string,"id": string,"level": number,"organization_id": string,"prefix": string,"separator": string,"updated_at": string,"updated_by": string | null
@@ -8121,19 +8147,57 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"store_items": {
+                },"store_item_units": {
                   Row: {
-                    "category": string | null,"created_at": string,"created_by": string | null,"critical_level": number,"id": string,"kind": string,"maximum_level": number | null,"name": string,"notes": string | null,"organization_id": string,"product_id": string | null,"purchase_unit": string | null,"status": string,"status_reason": string | null,"unit_label": string,"units_per_purchase_unit": number,"updated_at": string,"updated_by": string | null
+                    "created_at": string,"created_by": string | null,"id": string,"item_id": string,"organization_id": string,"replaces_id": string | null,"smaller": boolean,"stock_unit": string,"unit_label": string,"units": number,"valid_from": string,"valid_to": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "category"?: string | null,"created_at"?: string,"created_by"?: string | null,"critical_level"?: number,"id"?: string,"kind": string,"maximum_level"?: number | null,"name": string,"notes"?: string | null,"organization_id": string,"product_id"?: string | null,"purchase_unit"?: string | null,"status"?: string,"status_reason"?: string | null,"unit_label": string,"units_per_purchase_unit"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"item_id": string,"organization_id": string,"replaces_id"?: string | null,"smaller"?: boolean,"stock_unit": string,"unit_label": string,"units": number,"valid_from"?: string,"valid_to"?: string | null
                   }
                   Update: {
-                    "category"?: string | null,"created_at"?: string,"created_by"?: string | null,"critical_level"?: number,"id"?: string,"kind"?: string,"maximum_level"?: number | null,"name"?: string,"notes"?: string | null,"organization_id"?: string,"product_id"?: string | null,"purchase_unit"?: string | null,"status"?: string,"status_reason"?: string | null,"unit_label"?: string,"units_per_purchase_unit"?: number,"updated_at"?: string,"updated_by"?: string | null
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"item_id"?: string,"organization_id"?: string,"replaces_id"?: string | null,"smaller"?: boolean,"stock_unit"?: string,"unit_label"?: string,"units"?: number,"valid_from"?: string,"valid_to"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "store_item_units_item"
+      columns: ["item_id","organization_id"]
+isOneToOne: false
+      referencedRelation: "store_items"
+      referencedColumns: ["id","organization_id"]
+    },{
+      foreignKeyName: "store_item_units_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "store_item_units_replaces_id_fkey"
+      columns: ["replaces_id"]
+isOneToOne: true
+      referencedRelation: "store_item_units"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"store_items": {
+                  Row: {
+                    "category_id": string,"consumption_unit": string | null,"created_at": string,"created_by": string | null,"critical_level": number,"id": string,"issue_unit": string | null,"kind": string,"maximum_level": number | null,"name": string,"notes": string | null,"organization_id": string,"product_id": string | null,"purchase_unit": string | null,"status": string,"status_reason": string | null,"unit_label": string,"units_per_purchase_unit": number,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "category_id": string,"consumption_unit"?: string | null,"created_at"?: string,"created_by"?: string | null,"critical_level"?: number,"id"?: string,"issue_unit"?: string | null,"kind": string,"maximum_level"?: number | null,"name": string,"notes"?: string | null,"organization_id": string,"product_id"?: string | null,"purchase_unit"?: string | null,"status"?: string,"status_reason"?: string | null,"unit_label": string,"units_per_purchase_unit"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "category_id"?: string,"consumption_unit"?: string | null,"created_at"?: string,"created_by"?: string | null,"critical_level"?: number,"id"?: string,"issue_unit"?: string | null,"kind"?: string,"maximum_level"?: number | null,"name"?: string,"notes"?: string | null,"organization_id"?: string,"product_id"?: string | null,"purchase_unit"?: string | null,"status"?: string,"status_reason"?: string | null,"unit_label"?: string,"units_per_purchase_unit"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "store_items_category"
+      columns: ["category_id","organization_id","kind"]
+isOneToOne: false
+      referencedRelation: "store_categories"
+      referencedColumns: ["id","organization_id","kind"]
+    },{
       foreignKeyName: "store_items_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
@@ -8181,14 +8245,14 @@ isOneToOne: false
                   ]
                 },"store_lots": {
                   Row: {
-                    "batch_number": string | null,"block_reason": string | null,"blocked_at": string | null,"blocked_by": string | null,"correction_reason": string | null,"created_at": string,"created_by": string | null,"expiry_date": string | null,"facility_id": string,"id": string,"item_id": string,"line_no": number,"organization_id": string,"quantity_available": number,"quantity_received": number,"receipt_id": string,"unit_cost": number | null,"updated_at": string,"updated_by": string | null
+                    "batch_number": string | null,"block_reason": string | null,"blocked_at": string | null,"blocked_by": string | null,"correction_reason": string | null,"counted_factor": number | null,"counted_unit": string | null,"created_at": string,"created_by": string | null,"expiry_date": string | null,"facility_id": string,"id": string,"item_id": string,"line_no": number,"organization_id": string,"quantity_available": number,"quantity_received": number,"receipt_id": string,"unit_cost": number | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "batch_number"?: string | null,"block_reason"?: string | null,"blocked_at"?: string | null,"blocked_by"?: string | null,"correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"expiry_date"?: string | null,"facility_id": string,"id"?: string,"item_id": string,"line_no": number,"organization_id": string,"quantity_available"?: number,"quantity_received"?: number,"receipt_id": string,"unit_cost"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                    "batch_number"?: string | null,"block_reason"?: string | null,"blocked_at"?: string | null,"blocked_by"?: string | null,"correction_reason"?: string | null,"counted_factor"?: number | null,"counted_unit"?: string | null,"created_at"?: string,"created_by"?: string | null,"expiry_date"?: string | null,"facility_id": string,"id"?: string,"item_id": string,"line_no": number,"organization_id": string,"quantity_available"?: number,"quantity_received"?: number,"receipt_id": string,"unit_cost"?: number | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "batch_number"?: string | null,"block_reason"?: string | null,"blocked_at"?: string | null,"blocked_by"?: string | null,"correction_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"expiry_date"?: string | null,"facility_id"?: string,"id"?: string,"item_id"?: string,"line_no"?: number,"organization_id"?: string,"quantity_available"?: number,"quantity_received"?: number,"receipt_id"?: string,"unit_cost"?: number | null,"updated_at"?: string,"updated_by"?: string | null
+                    "batch_number"?: string | null,"block_reason"?: string | null,"blocked_at"?: string | null,"blocked_by"?: string | null,"correction_reason"?: string | null,"counted_factor"?: number | null,"counted_unit"?: string | null,"created_at"?: string,"created_by"?: string | null,"expiry_date"?: string | null,"facility_id"?: string,"id"?: string,"item_id"?: string,"line_no"?: number,"organization_id"?: string,"quantity_available"?: number,"quantity_received"?: number,"receipt_id"?: string,"unit_cost"?: number | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -8337,14 +8401,14 @@ isOneToOne: false
                   ]
                 },"store_request_items": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"description": string,"id": string,"item_id": string | null,"line_no": number,"note": string | null,"organization_id": string,"quantity_requested": number,"quantity_served": number,"store_request_id": string,"unit_label": string,"updated_at": string,"updated_by": string | null
+                    "asked_factor": number | null,"asked_unit": string | null,"created_at": string,"created_by": string | null,"description": string,"id": string,"item_id": string | null,"line_no": number,"note": string | null,"organization_id": string,"quantity_requested": number,"quantity_served": number,"store_request_id": string,"unit_label": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"description": string,"id"?: string,"item_id"?: string | null,"line_no": number,"note"?: string | null,"organization_id": string,"quantity_requested": number,"quantity_served"?: number,"store_request_id": string,"unit_label": string,"updated_at"?: string,"updated_by"?: string | null
+                    "asked_factor"?: number | null,"asked_unit"?: string | null,"created_at"?: string,"created_by"?: string | null,"description": string,"id"?: string,"item_id"?: string | null,"line_no": number,"note"?: string | null,"organization_id": string,"quantity_requested": number,"quantity_served"?: number,"store_request_id": string,"unit_label": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"description"?: string,"id"?: string,"item_id"?: string | null,"line_no"?: number,"note"?: string | null,"organization_id"?: string,"quantity_requested"?: number,"quantity_served"?: number,"store_request_id"?: string,"unit_label"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "asked_factor"?: number | null,"asked_unit"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string,"id"?: string,"item_id"?: string | null,"line_no"?: number,"note"?: string | null,"organization_id"?: string,"quantity_requested"?: number,"quantity_served"?: number,"store_request_id"?: string,"unit_label"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -8408,6 +8472,26 @@ isOneToOne: false
       columns: ["service_id"]
 isOneToOne: false
       referencedRelation: "services"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"store_units": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"description": string | null,"id": string,"is_active": boolean,"name": string,"organization_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "store_units_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
       referencedColumns: ["id"]
     }
                   ]
@@ -11746,6 +11830,8 @@ isOneToOne: false
 "blocked_at": string | null,
 "blocked_by": string | null,
 "correction_reason": string | null,
+"counted_factor": number | null,
+"counted_unit": string | null,
 "created_at": string,
 "created_by": string | null,
 "expiry_date": string | null,
@@ -13091,7 +13177,9 @@ isOneToOne: false
       } },
 "link_store_request_item":
 { Args: { "p_item_id": string,"p_quantity": number,"p_request_item_id": string }; Returns: {
-              "created_at": string,
+              "asked_factor": number | null,
+"asked_unit": string | null,
+"created_at": string,
 "created_by": string | null,
 "description": string,
 "id": string,
@@ -17054,7 +17142,7 @@ isOneToOne: false
 { Args: { "p_month": string,"p_values": Json }; Returns: undefined
                            },
 "save_pharmacy_product":
-{ Args: { "p_brand_name"?: string,"p_category": string,"p_code": string,"p_dispensing_unit": string,"p_expected_updated_at"?: string,"p_form"?: string,"p_id": string,"p_inn"?: string,"p_maximum_stock"?: number,"p_medication_id"?: string,"p_minimum_stock"?: number,"p_name": string,"p_national_product_id"?: string,"p_purchase_unit"?: string,"p_requires_prescription"?: boolean,"p_status"?: string,"p_status_reason"?: string,"p_storage_conditions"?: string,"p_strength"?: string,"p_units_per_purchase_unit"?: number }; Returns: {
+{ Args: { "p_brand_name"?: string,"p_category": string,"p_change_reason"?: string,"p_code": string,"p_dispensing_unit": string,"p_expected_updated_at"?: string,"p_form"?: string,"p_id": string,"p_inn"?: string,"p_maximum_stock"?: number,"p_medication_id"?: string,"p_minimum_stock"?: number,"p_name": string,"p_national_product_id"?: string,"p_purchase_unit"?: string,"p_requires_prescription"?: boolean,"p_status"?: string,"p_status_reason"?: string,"p_storage_conditions"?: string,"p_strength"?: string,"p_units_per_purchase_unit"?: number }; Returns: {
               "brand_name": string | null,
 "category": string,
 "code": string,
@@ -17209,6 +17297,28 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"save_store_category":
+{ Args: { "p_code": string,"p_description"?: string,"p_expected_updated_at"?: string,"p_id": string,"p_kind": string,"p_name": string,"p_parent_id": string }; Returns: {
+              "code": string,
+"created_at": string,
+"created_by": string | null,
+"description": string | null,
+"id": string,
+"is_active": boolean,
+"kind": string,
+"name": string,
+"organization_id": string,
+"parent_id": string | null,
+"product_category": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "store_categories"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "save_store_code_rules":
 { Args: { "p_facility_id": string,"p_reason": string,"p_rules": Json }; Returns: undefined
                            },
@@ -17237,12 +17347,14 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "save_store_item":
-{ Args: { "p_category": string,"p_critical_level"?: number,"p_expected_updated_at"?: string,"p_id": string,"p_maximum_level"?: number,"p_name": string,"p_notes"?: string,"p_purchase_unit"?: string,"p_status"?: string,"p_status_reason"?: string,"p_unit_label": string,"p_units_per_purchase_unit"?: number }; Returns: {
-              "category": string | null,
+{ Args: { "p_category_id": string,"p_critical_level"?: number,"p_expected_updated_at"?: string,"p_id": string,"p_maximum_level"?: number,"p_name": string,"p_notes"?: string,"p_purchase_unit"?: string,"p_status"?: string,"p_status_reason"?: string,"p_unit_label": string,"p_units_per_purchase_unit"?: number }; Returns: {
+              "category_id": string,
+"consumption_unit": string | null,
 "created_at": string,
 "created_by": string | null,
 "critical_level": number,
 "id": string,
+"issue_unit": string | null,
 "kind": string,
 "maximum_level": number | null,
 "name": string,
@@ -17266,6 +17378,9 @@ isOneToOne: false
 "save_store_item_locations":
 { Args: { "p_facility_id": string,"p_item_id": string,"p_location_ids": (string)[] }; Returns: undefined
                            },
+"save_store_item_units":
+{ Args: { "p_consumption_unit": string,"p_equivalences": Json,"p_expected_updated_at": string,"p_issue_unit": string,"p_item_id": string,"p_purchase_unit": string,"p_reason": string,"p_unit_label": string }; Returns: Json
+                           },
 "save_store_location":
 { Args: { "p_code": string,"p_description"?: string,"p_expected_updated_at"?: string,"p_facility_id": string,"p_id": string,"p_level": number,"p_name": string,"p_parent_id": string }; Returns: {
               "code": string,
@@ -17286,6 +17401,24 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "store_locations"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"save_store_unit":
+{ Args: { "p_description"?: string,"p_expected_updated_at"?: string,"p_id": string,"p_name": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"description": string | null,
+"id": string,
+"is_active": boolean,
+"name": string,
+"organization_id": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "store_units"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -17965,6 +18098,28 @@ isOneToOne: false
 "set_services_active":
 { Args: { "p_active": boolean,"p_service_ids": (string)[] }; Returns: number
                            },
+"set_store_category_active":
+{ Args: { "p_active": boolean,"p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
+              "code": string,
+"created_at": string,
+"created_by": string | null,
+"description": string | null,
+"id": string,
+"is_active": boolean,
+"kind": string,
+"name": string,
+"organization_id": string,
+"parent_id": string | null,
+"product_category": string | null,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "store_categories"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "set_store_destination_active":
 { Args: { "p_active": boolean,"p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
               "code": string,
@@ -17989,13 +18144,18 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"set_store_item_category":
+{ Args: { "p_category_id": string,"p_expected_updated_at": string,"p_item_id": string }; Returns: undefined
+                           },
 "set_store_item_levels":
 { Args: { "p_critical_level": number,"p_expected_updated_at": string,"p_id": string,"p_maximum_level": number }; Returns: {
-              "category": string | null,
+              "category_id": string,
+"consumption_unit": string | null,
 "created_at": string,
 "created_by": string | null,
 "critical_level": number,
 "id": string,
+"issue_unit": string | null,
 "kind": string,
 "maximum_level": number | null,
 "name": string,
@@ -18046,6 +18206,8 @@ isOneToOne: false
 "blocked_at": string | null,
 "blocked_by": string | null,
 "correction_reason": string | null,
+"counted_factor": number | null,
+"counted_unit": string | null,
 "created_at": string,
 "created_by": string | null,
 "expiry_date": string | null,
@@ -18064,6 +18226,24 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "store_lots"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"set_store_unit_active":
+{ Args: { "p_active": boolean,"p_expected_updated_at": string,"p_id": string,"p_reason": string }; Returns: {
+              "created_at": string,
+"created_by": string | null,
+"description": string | null,
+"id": string,
+"is_active": boolean,
+"name": string,
+"organization_id": string,
+"updated_at": string,
+"updated_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "store_units"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -18594,7 +18774,7 @@ isOneToOne: false
                            },
 "store_availability":
 { Args: { "p_destination": string,"p_facility_id": string }; Returns: {
-              "category": string,"item_id": string,"name": string,"quantity_available": number,"quantity_awaited": number,"unit_label": string
+              "category": string,"issue_unit": string,"item_id": string,"name": string,"quantity_available": number,"quantity_awaited": number,"subcategory": string,"unit_label": string,"units_per_issue_unit": number
             }[]
                            },
 "store_code_rules_in_use":
@@ -18616,6 +18796,9 @@ isOneToOne: false
 { Args: { "p_facility_id": string,"p_item_ids": (string)[] }; Returns: {
               "batch_number": string,"expiry_date": string,"item_id": string,"location_code": string,"location_id": string,"location_name": string,"lot_id": string,"quantity": number,"rank": number,"usable": boolean
             }[]
+                           },
+"store_item_sheet":
+{ Args: { "p_item_id"?: string,"p_product_id"?: string }; Returns: Json
                            },
 "store_location_contents":
 { Args: { "p_facility_id": string,"p_location_id": string }; Returns: {
@@ -18647,7 +18830,7 @@ isOneToOne: false
                            },
 "store_stock":
 { Args: { "p_facility_id": string }; Returns: {
-              "at_critical": boolean,"category": string,"code": string,"critical_level": number,"expiring_soon": boolean,"item_id": string,"kind": string,"location_code": string,"maximum_level": number,"name": string,"next_expiry": string,"out_of_stock": boolean,"purchase_unit": string,"quantity_available": number,"quantity_awaited": number,"quantity_blocked": number,"quantity_expired": number,"quantity_to_put_away": number,"status": string,"stock_places": string,"stock_value": number,"unit_label": string,"units_per_purchase_unit": number,"updated_at": string
+              "at_critical": boolean,"category": string,"category_id": string,"code": string,"consumption_unit": string,"critical_level": number,"expiring_soon": boolean,"issue_unit": string,"item_id": string,"kind": string,"location_code": string,"maximum_level": number,"name": string,"next_expiry": string,"out_of_stock": boolean,"purchase_unit": string,"quantity_available": number,"quantity_awaited": number,"quantity_blocked": number,"quantity_expired": number,"quantity_to_put_away": number,"status": string,"stock_places": string,"stock_value": number,"subcategory": string,"unit_label": string,"units": Json,"units_per_purchase_unit": number,"updated_at": string
             }[]
                            },
 "store_suppliers":

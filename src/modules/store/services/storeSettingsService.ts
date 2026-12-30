@@ -1,7 +1,7 @@
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
-  ActiveInput, CodeRule, ContentRow, DestinationInput, DestinationRow, HistoryFilter, HistoryRow, LocationCount, LocationInput, LocationRow, PlaceRow, PlannedPlace,
+  ActiveInput, CategoryInput, CategoryRow, CodeRule, ContentRow, DestinationInput, DestinationRow, HistoryFilter, HistoryRow, ItemSheet, ItemUnitsInput, LocationCount, LocationInput, LocationRow, PlaceRow, PlannedPlace, UnitInput, UnitRow,
 } from '../types'
 
 /** Lignes d'historique lues à la fois. */
@@ -142,6 +142,72 @@ export async function setDestinationActive(input: ActiveInput): Promise<void> {
   const { error } = await getSupabase().rpc('set_store_destination_active', {
     p_id: input.id, p_active: input.active, p_reason: input.reason, p_expected_updated_at: input.expectedUpdatedAt,
   })
+  if (error) throw toServiceError(error)
+}
+
+// ---------------------------------------------------------------- unités
+export async function listUnits(): Promise<UnitRow[]> {
+  const { data, error } = await getSupabase().from('store_units').select('*').order('name')
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function saveUnit(input: UnitInput): Promise<void> {
+  const { error } = await getSupabase().rpc('save_store_unit', {
+    p_id: input.id as string, p_name: input.name, p_description: opt(input.description), p_expected_updated_at: input.expectedUpdatedAt ?? undefined,
+  })
+  if (error) throw toError(error)
+}
+
+export async function setUnitActive(input: ActiveInput): Promise<void> {
+  const { error } = await getSupabase().rpc('set_store_unit_active', {
+    p_id: input.id, p_active: input.active, p_reason: input.reason, p_expected_updated_at: input.expectedUpdatedAt,
+  })
+  if (error) throw toServiceError(error)
+}
+
+/** Un article se désigne par lui-même, ou par son produit de la pharmacie. */
+export async function getItemSheet(by: { itemId: string } | { productId: string }): Promise<ItemSheet> {
+  const id = 'itemId' in by ? by.itemId : by.productId
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ServiceError('Cet article est introuvable.', 'P0002')
+  const { data, error } = await getSupabase().rpc('store_item_sheet', 'itemId' in by ? { p_item_id: id } : { p_product_id: id })
+  if (error) throw toServiceError(error)
+  return data as unknown as ItemSheet
+}
+
+export async function saveItemUnits(input: ItemUnitsInput): Promise<void> {
+  const { error } = await getSupabase().rpc('save_store_item_units', {
+    p_item_id: input.itemId, p_unit_label: input.unitLabel, p_purchase_unit: input.purchaseUnit, p_issue_unit: input.issueUnit,
+    p_consumption_unit: input.consumptionUnit, p_equivalences: input.units.map(({ unit, units, smaller }) => ({ unit, units, smaller })),
+    p_reason: input.reason, p_expected_updated_at: input.expectedUpdatedAt,
+  })
+  if (error) throw toServiceError(error)
+}
+
+// ---------------------------------------------------------------- catégories
+export async function listCategories(): Promise<CategoryRow[]> {
+  const { data, error } = await getSupabase().from('store_categories').select('*').order('name')
+  if (error) throw toServiceError(error)
+  return data
+}
+
+export async function saveCategory(input: CategoryInput): Promise<void> {
+  const { error } = await getSupabase().rpc('save_store_category', {
+    p_id: input.id as string, p_kind: input.kind, p_parent_id: (input.parentId || null) as string, p_code: input.code, p_name: input.name,
+    p_description: opt(input.description), p_expected_updated_at: input.expectedUpdatedAt ?? undefined,
+  })
+  if (error) throw toError(error)
+}
+
+export async function setCategoryActive(input: ActiveInput): Promise<void> {
+  const { error } = await getSupabase().rpc('set_store_category_active', {
+    p_id: input.id, p_active: input.active, p_reason: input.reason, p_expected_updated_at: input.expectedUpdatedAt,
+  })
+  if (error) throw toServiceError(error)
+}
+
+export async function setItemCategory(input: { itemId: string; categoryId: string; expectedUpdatedAt: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('set_store_item_category', { p_item_id: input.itemId, p_category_id: input.categoryId, p_expected_updated_at: input.expectedUpdatedAt })
   if (error) throw toServiceError(error)
 }
 
