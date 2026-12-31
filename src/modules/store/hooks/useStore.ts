@@ -1,6 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as service from '../services/storeService'
-import type { Destination } from '../types'
+import type { Destination, JournalFilter } from '../types'
 
 const keys = {
   all: ['store'] as const,
@@ -88,6 +88,20 @@ export function useReceivers(facilityId: string, enabled: boolean) {
   return useQuery({ queryKey: keys.receivers(facilityId), queryFn: () => service.listReceivers(facilityId), enabled: enabled && facilityId !== '' })
 }
 
+export function useMovements(filter: JournalFilter) {
+  return useInfiniteQuery({
+    queryKey: [...keys.all, 'journal', filter],
+    queryFn: ({ pageParam }) => service.listMovements(filter, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last, all) => (last.length === service.JOURNAL_PAGE ? all.length * service.JOURNAL_PAGE : undefined),
+    enabled: filter.facilityId !== '',
+  })
+}
+
+export function useReturnable(facilityId: string) {
+  return useQuery({ queryKey: [...keys.all, 'returnable', facilityId], queryFn: () => service.listReturnable(facilityId), enabled: facilityId !== '', refetchOnMount: 'always' })
+}
+
 /** Rechargé après succès ET après refus : un refus vient souvent de données périmées à l'écran. */
 function useInvalidate() {
   const queryClient = useQueryClient()
@@ -135,6 +149,12 @@ export function useLinkRequestItem() {
 }
 export function useCancelExit() {
   return useMutation({ mutationFn: service.cancelExit, onSettled: useInvalidate() })
+}
+export function useRecordReturn() {
+  return useMutation({ mutationFn: service.recordReturn, onSettled: useInvalidate() })
+}
+export function useCancelReturn() {
+  return useMutation({ mutationFn: service.cancelReturn, onSettled: useInvalidate() })
 }
 export function useCorrectLot() {
   return useMutation({ mutationFn: service.correctLot, onSettled: useInvalidate() })

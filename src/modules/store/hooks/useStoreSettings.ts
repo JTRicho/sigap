@@ -56,6 +56,12 @@ export function useCategoryRules(facilityId: string) {
 export function useLotStates(facilityId: string) {
   return useQuery({ queryKey: [root, 'lot-states', facilityId], queryFn: () => service.listLotStates(facilityId), enabled: facilityId !== '' })
 }
+export function useHeldBatches(facilityId: string) {
+  return useQuery({ queryKey: [root, 'held-batches', facilityId], queryFn: () => service.listHeldBatches(facilityId), enabled: facilityId !== '' })
+}
+export function useReasons() {
+  return useQuery({ queryKey: [root, 'reasons'], queryFn: service.listReasons })
+}
 export function useLotHolds(facilityId: string, search: string) {
   return useInfiniteQuery({
     queryKey: [root, 'lot-holds', facilityId, search],
@@ -101,6 +107,12 @@ export function useHoldLot() {
 }
 export function useReleaseLot() {
   return useMutation({ mutationFn: service.releaseLot, onSettled: useInvalidate() })
+}
+export function useSaveReason() {
+  return useMutation({ mutationFn: service.saveReason, onSettled: useInvalidate() })
+}
+export function useSetReasonActive() {
+  return useMutation({ mutationFn: service.setReasonActive, onSettled: useInvalidate() })
 }
 export function useSaveAlert() {
   return useMutation({ mutationFn: service.saveAlert, onSettled: useInvalidate() })

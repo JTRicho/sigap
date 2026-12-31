@@ -1,14 +1,17 @@
+import { readAll } from '@/core/data/readAll'
 import { ServiceError, toServiceError } from '@/core/data/serviceError'
 import { getSupabase } from '@/core/supabase/client'
 import type {
-  AvailabilityRow, Counted, Destination, ExitType, Handover, ItemDetail, ItemInput, PharmacyNeed, Receipt, ReceiptDetail, ReceiptInput, ReceivedHandover, ReceiveDeliveryInput, NotedDelivery, Receiver,
-  RequestDetail, ServeInput, StockRow, StoreDelivery, StoreHandoverRow, StoreItemRow, StoreLotRow, StoreMovementRow, StoreReceiptRow, StoreRequest,
+  AvailabilityRow, Counted, Destination, ExitType, Handover, ItemDetail, ItemInput, JournalFilter, JournalRow, PharmacyNeed, Receipt, ReceiptDetail, ReceiptInput, ReceivedHandover, ReceiveDeliveryInput, NotedDelivery, Receiver,
+  RequestDetail, ReturnableRow, ReturnInput, ServeInput, StockRow, StoreDelivery, StoreHandoverRow, StoreItemRow, StoreLotRow, StoreMovementRow, StoreReceiptRow, StoreRequest,
   StoreRequestRow, StoreSupplier, SubmitInput, TransferLineInput,
 } from '../types'
 
 /** Nombre de lignes lues au plus dans une liste. */
 export const LIST_LIMIT = 200
 const MOVEMENTS_LIMIT = 100
+/** Mouvements du journal lus à la fois. */
+export const JOURNAL_PAGE = 50
 const OPEN = ['SUBMITTED', 'PARTIALLY_SERVED']
 
 function toError(error: Parameters<typeof toServiceError>[0]): ServiceError {
@@ -97,11 +100,39 @@ export async function saveItem(input: ItemInput): Promise<StoreItemRow> {
   return data
 }
 
-export async function recordExit(input: { lotId: string; type: ExitType; quantity: number; reason: string; requestId: string; locationId: string | null }): Promise<void> {
+export async function recordExit(input: { lotId: string; type: ExitType; quantity: number; reasonId: string | null; reason: string; requestId: string; locationId: string | null }): Promise<void> {
   const { error } = await getSupabase().rpc('record_store_exit', {
     p_lot_id: input.lotId, p_movement_type: input.type, p_quantity: input.quantity, p_reason: opt(input.reason), p_request_id: input.requestId,
-    p_location_id: input.locationId ?? undefined,
+    p_location_id: input.locationId ?? undefined, p_reason_id: input.reasonId ?? undefined,
   })
+  if (error) throw toServiceError(error)
+}
+
+// ---------------------------------------------------------------- journal, retours des services
+export async function listMovements(filter: JournalFilter, offset: number): Promise<JournalRow[]> {
+  const { data, error } = await getSupabase().rpc('store_movement_list', {
+    p_facility_id: filter.facilityId, p_types: filter.types.length ? filter.types : undefined, p_reason_id: opt(filter.reasonId), p_search: opt(filter.search),
+    p_from: opt(filter.from), p_to: opt(filter.to), p_offset: offset, p_limit: JOURNAL_PAGE, p_item_id: opt(filter.itemId),
+  })
+  if (error) throw toServiceError(error)
+  return data
+}
+
+/** Articles que les services ont reçus depuis un an et n'ont pas rendus. */
+export async function listReturnable(facilityId: string): Promise<ReturnableRow[]> {
+  return await readAll((from, to) => getSupabase().rpc('store_returnable', { p_facility_id: facilityId }).range(from, to)) as unknown as ReturnableRow[]
+}
+
+export async function recordReturn(input: ReturnInput): Promise<void> {
+  const { error } = await getSupabase().rpc('record_store_return', {
+    p_movement_id: input.movementId, p_quantity: input.quantity, p_returned_by: input.returnedBy, p_reason_id: input.reasonId ?? undefined,
+    p_note: opt(input.note), p_location_id: input.locationId ?? undefined, p_request_id: input.requestId,
+  })
+  if (error) throw toServiceError(error)
+}
+
+export async function cancelReturn(input: { movementId: string; reason: string }): Promise<void> {
+  const { error } = await getSupabase().rpc('cancel_store_return', { p_movement_id: input.movementId, p_reason: input.reason })
   if (error) throw toServiceError(error)
 }
 

@@ -33,7 +33,9 @@ export type HandoverLine = Omit<Functions['store_handover_lines']['Returns'][num
 /** Pour qui sort l'article : un service (fournitures) ou la pharmacie (produits médicaux). */
 export type Destination = 'SERVICE' | 'PHARMACY'
 export type Priority = 'NORMAL' | 'URGENT'
-export type ExitType = 'LOSS' | 'DAMAGE' | 'EXPIRY'
+export type ExitType = 'INTERNAL_USE' | 'LOSS' | 'DAMAGE' | 'EXPIRY' | 'DESTRUCTION' | 'SUPPLIER_RETURN' | 'OTHER_EXIT'
+/** Type de mouvement auquel un motif est rattaché. */
+export type ReasonType = ExitType | HoldType | 'DELIVERY' | 'OPENING' | 'RETURN' | 'ISSUE_SERVICE' | 'TRANSFER_PHARMACY' | 'PUT_AWAY' | 'MOVE' | 'STORE_TRANSFER'
 /** Ce que devient la part d'un envoi que la pharmacie n'accepte pas. */
 export type Outcome = 'RETURNED' | 'DAMAGED' | 'MISSING'
 
@@ -149,10 +151,12 @@ export type AlertSetting = Omit<Functions['store_alerts']['Returns'][number], 'a
 
 export type HoldType = 'QUARANTINE' | 'BLOCKED'
 export type LotState = 'USABLE' | 'QUARANTINE' | 'BLOCKED' | 'RECALLED' | 'EXPIRED'
-type LotNulls = 'batch_number' | 'expiry_date' | 'places' | 'hold_id' | 'hold_reason' | 'held_at' | 'held_by_name'
+type LotNulls = 'batch_number' | 'expiry_date' | 'places' | 'hold_id' | 'hold_label' | 'hold_reason' | 'held_at' | 'held_by_name'
 export type LotStateRow = Omit<Functions['store_lot_states']['Returns'][number], LotNulls | 'state' | 'hold_type'> & { [K in LotNulls]: string | null } & { state: LotState; hold_type: HoldType | null }
-type HoldNulls = 'batch_number' | 'ended_at' | 'ended_by_name' | 'end_reason'
+type HoldNulls = 'batch_number' | 'reason_label' | 'ended_at' | 'ended_by_name' | 'end_reason'
 export type LotHoldRow = Omit<Functions['store_lot_hold_history']['Returns'][number], HoldNulls | 'hold_type'> & { [K in HoldNulls]: string | null } & { hold_type: HoldType }
+
+export type HeldBatch = Omit<Functions['store_held_batches']['Returns'][number], 'hold_type' | 'hold_label'> & { hold_type: HoldType; hold_label: string | null }
 
 export type Counted = Pick<ItemUnit, 'unit' | 'units'>
 
@@ -299,7 +303,7 @@ export interface DestinationInput {
   expectedUpdatedAt: string | null
 }
 
-export type HistorySection = 'LOCATIONS' | 'CODE_RULES' | 'ITEM_LOCATIONS' | 'DESTINATIONS' | 'ITEMS' | 'UNITS' | 'CATEGORIES' | 'RULES' | 'CATEGORY_RULES' | 'LOTS' | 'ALERTS'
+export type HistorySection = 'LOCATIONS' | 'CODE_RULES' | 'ITEM_LOCATIONS' | 'DESTINATIONS' | 'ITEMS' | 'UNITS' | 'CATEGORIES' | 'RULES' | 'CATEGORY_RULES' | 'LOTS' | 'ALERTS' | 'REASONS'
 export type HistoryValue = string | number | boolean | number[] | null
 export interface HistoryChange {
   field: string
@@ -377,4 +381,42 @@ export interface ActiveInput {
   active: boolean
   reason: string
   expectedUpdatedAt: string
+}
+
+// ---------------------------------------------------------------- motifs, mouvements
+export type ReasonRow = Omit<Tables['store_movement_reasons']['Row'], 'movement_type'> & { movement_type: ReasonType }
+export interface ReasonInput {
+  id: string | null
+  type: ReasonType
+  name: string
+  description: string
+  requiresNote: boolean
+  isDefault: boolean
+  expectedUpdatedAt: string | null
+}
+
+type JournalNulls = 'performed_by_name' | 'reason_label' | 'reason' | 'value' | 'batch_number' | 'location_code' | 'from_code' | 'service_name' | 'document_number' | 'supplier_name' | 'returned_by_name' | 'handover_id'
+/** Un mouvement du journal ; un déplacement tient sur une ligne. */
+export type JournalRow = Nullable<Functions['store_movement_list']['Returns'][number], JournalNulls>
+export interface JournalFilter {
+  facilityId: string
+  types: string[]
+  reasonId: string
+  itemId: string
+  search: string
+  from: string
+  to: string
+}
+
+type ReturnableNulls = 'received_by' | 'received_by_name' | 'batch_number' | 'expiry_date' | 'location_id'
+/** Article remis à un service, qui peut encore revenir. */
+export type ReturnableRow = Omit<Nullable<Functions['store_returnable']['Returns'][number], ReturnableNulls>, 'lot_state'> & { lot_state: LotState }
+export interface ReturnInput {
+  movementId: string
+  quantity: number
+  returnedBy: string
+  reasonId: string | null
+  note: string
+  locationId: string | null
+  requestId: string
 }

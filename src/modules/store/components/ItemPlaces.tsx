@@ -7,12 +7,13 @@ import { Badge } from '@/modules/pharmacy/components/Parts'
 import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
 import { ErrorText } from '@/modules/purchasing/components/Parts'
 import { numberInput, parseWhole } from '@/modules/purchasing/components/purchasingChecks'
-import { useItemPlan, useLocations, useMoveLot, useSavePlan } from '../hooks/useStoreSettings'
+import { useItemPlan, useLocations, useMoveLot, useReasons, useSavePlan } from '../hooks/useStoreSettings'
 import type { Counted, LocationRow, Lot, PlaceRow, PlannedPlace } from '../types'
 import { LocationField } from './LocationField'
 import { CountedTotal, UnitSelect } from './UnitSelect'
 import { unitIssue } from './units'
-import { locationLabel, PLACE_GONE, placeKey, placeOf } from './locations'
+import { locationLabel, PLACE_GONE, placeKey, placeOf, rootOf } from './locations'
+import { reasonsOf } from './reasons'
 
 const MAX_PLACES = 10
 
@@ -100,6 +101,8 @@ export function PlaceSelect({ label, places, unit, value, disabled, onChange }: 
 export function MoveForm({ lot, unit, units, places, homeId, onDone }: { lot: Lot; unit: string; units: Counted[]; places: PlaceRow[]; homeId: string; onDone: () => void }) {
   const locations = useLocations(lot.facility_id)
   const move = useMoveLot()
+  const reasons = useReasons()
+  const [picked, setPicked] = useState('')
   const [fromKey, setFromKey] = useState(() => (places.some((p) => p.location_id === null) ? 'none' : places[0] ? placeKey(places[0]) : 'none'))
   const from = placeOf(places, fromKey)
   const [to, setTo] = useState<string | null>(null)
@@ -112,6 +115,10 @@ export function MoveForm({ lot, unit, units, places, homeId, onDone }: { lot: Lo
   const toId = to ?? (homeId === from?.location_id ? '' : homeId)
   const amount = quantity ?? String(from?.quantity ?? '')
   const busy = move.isPending
+  // Ranger, déplacer, ou changer de magasin : chacun a ses motifs.
+  const type = !from?.location_id ? 'PUT_AWAY' : toId && rootOf(locations.data ?? [], toId) !== rootOf(locations.data ?? [], from.location_id) ? 'STORE_TRANSFER' : 'MOVE'
+  const choices = reasonsOf(reasons.data ?? [], type)
+  const why = choices.find((r) => r.id === picked) ?? choices.find((r) => r.is_default)
   const message = error ?? move.error?.message
   return (
     <form noValidate aria-label="Ranger ou déplacer" className="max-w-3xl space-y-3 rounded-sm border border-slate-300 p-3" onSubmit={(e) => {
@@ -119,10 +126,10 @@ export function MoveForm({ lot, unit, units, places, homeId, onDone }: { lot: Lo
       if (busy) return
       if (!from) return setError(PLACE_GONE)
       const n = (parseWhole(amount) ?? 0) * (counted?.units ?? 1)
-      const problem = unitIssue(counted, units) ?? (!toId ? 'Choisissez où ranger ce lot.' : !n || n > from.quantity ? `Quantité : de 1 à ${formatQty(from.quantity, unit)}.` : null)
+      const problem = unitIssue(counted, units) ?? (!toId ? 'Choisissez où ranger ce lot.' : !n || n > from.quantity ? `Quantité : de 1 à ${formatQty(from.quantity, unit)}.` : why?.requires_note && !reason.trim() ? 'Expliquez ce déplacement.' : null)
       setError(problem)
       if (!problem && n) {
-        move.mutate({ lotId: lot.id, fromId: from.location_id, toId, quantity: n, reason, requestId },
+        move.mutate({ lotId: lot.id, fromId: from.location_id, toId, quantity: n, reasonId: why?.id ?? null, reason, requestId },
           { onSuccess: onDone, onError: (err) => { if (err instanceof ServiceError && err.code !== null) setRequestId(crypto.randomUUID()) } })
       }
     }}>
@@ -131,10 +138,13 @@ export function MoveForm({ lot, unit, units, places, homeId, onDone }: { lot: Lo
         <UnitSelect units={units} stockUnit={unit} value={counted} disabled={busy} onChange={(u) => { setCounted(u); setQuantity(u ? '' : null) }} />
         <TextField label={`Quantité (${counted?.unit ?? unit})`} inputMode="numeric" value={amount} disabled={busy} onChange={(e) => setQuantity(numberInput(e.target.value))} />
         <LocationField label="Vers" className="sm:col-span-2" locations={locations.data} value={toId} exclude={from?.location_id ? [from.location_id] : []} disabled={busy} placeholder="— choisir —" onChange={setTo} />
-        <TextField label="Remarque (facult.)" className="sm:col-span-2" value={reason} maxLength={300} disabled={busy} onChange={(e) => setReason(e.target.value)} />
+        {choices.length > 1 && <SelectField label="Motif" className="sm:col-span-2" value={why?.id ?? ''} disabled={busy} placeholder={null} options={choices.map((r) => ({ value: r.id, label: r.name }))} onChange={(e) => setPicked(e.target.value)} />}
+        <TextField label={why?.requires_note ? 'Explication' : 'Remarque (facult.)'} className="sm:col-span-2" value={reason} maxLength={300} disabled={busy} onChange={(e) => setReason(e.target.value)} />
       </div>
       <CountedTotal counted={counted} quantity={amount} stockUnit={unit} />
+      {type === 'STORE_TRANSFER' && <p className="text-sm text-slate-700">Vers un autre magasin : {why?.name ?? 'transfert entre magasins'}.</p>}
       {locations.isError && <ErrorText>{locations.error.message}</ErrorText>}
+      {reasons.isError && <ErrorText>{reasons.error.message}</ErrorText>}
       {message && <ErrorText>{message}</ErrorText>}
       <div className="flex gap-2">
         <Button type="submit" variant="module" disabled={busy}>{busy ? 'Envoi…' : from?.location_id ? 'Déplacer' : 'Ranger'}</Button>

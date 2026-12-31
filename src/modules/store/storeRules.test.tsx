@@ -7,7 +7,7 @@ import * as authService from '@/core/auth/authService'
 import type { UserContext } from '@/core/auth/authService'
 import * as storeService from './services/storeService'
 import * as settingsService from './services/storeSettingsService'
-import type { AlertSetting, CategoryRow, LotStateRow, StockRow } from './types'
+import type { AlertSetting, CategoryRow, LotStateRow, ReasonRow, StockRow } from './types'
 
 vi.mock('@/core/auth/authService', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/core/auth/authService')>()
@@ -59,6 +59,7 @@ beforeEach(() => {
   service.listLotStates.mockResolvedValue([lot(), HELD])
   service.listCategories.mockResolvedValue([category('c1', null, 'Bureau'), category('c2', 'c1', 'Papeterie')])
   service.listCategoryRules.mockResolvedValue([])
+  service.listReasons.mockResolvedValue([{ id: 'q1', movement_type: 'QUARANTINE', name: 'Contrôle en cours', requires_note: true, is_default: true, is_active: true } as ReasonRow])
   service.listAlerts.mockResolvedValue([alert('OUT_OF_STOCK', { locked: true }), alert('EXPIRING', { delays: [90, 60, 30] }), alert('PURCHASE', { delays: [7] })])
 })
 
@@ -114,10 +115,11 @@ describe('lots et péremptions', () => {
     open(MAGASINIER, '/magasin/parametres/lots')
     await userEvent.click(await screen.findByRole('button', { name: 'Quarantaine…' }))
     expect(screen.getByText(/Seul le pharmacien pourra le remettre en stock/)).toBeInTheDocument()
-    await userEvent.type(screen.getByLabelText('Motif'), 'doute sur le froid')
+    await waitFor(() => expect(screen.getByLabelText('Motif')).toHaveDisplayValue('Contrôle en cours'))
+    await userEvent.type(screen.getByLabelText('Explication'), 'doute sur le froid')
     await userEvent.click(screen.getByRole('button', { name: 'Mettre en quarantaine' }))
     await waitFor(() => expect(service.holdLot).toHaveBeenCalled())
-    expect(service.holdLot.mock.calls[0][0]).toMatchObject({ lotId: 'l1', type: 'QUARANTINE', reason: 'doute sur le froid', currentHoldId: null })
+    expect(service.holdLot.mock.calls[0][0]).toMatchObject({ lotId: 'l1', type: 'QUARANTINE', reasonId: 'q1', reason: 'doute sur le froid', currentHoldId: null })
   })
   it('le pharmacien arrive sur les lots retenus et les remet en stock', async () => {
     service.listLotStates.mockResolvedValue([lot({ can_hold: false }), { ...HELD, can_hold: false, can_release: true }])

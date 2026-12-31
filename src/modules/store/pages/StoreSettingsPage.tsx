@@ -5,7 +5,7 @@ import { Icon, type IconName } from '@/core/ui/Icon'
 import { SettingsPage } from '../components/SettingsParts'
 import { daysText, orderLevel } from '../components/storeDisplay'
 import { useStock } from '../hooks/useStore'
-import { useAlerts, useCategories, useDestinations, useLocationCounts, useLocations, useLotStates, useUnits } from '../hooks/useStoreSettings'
+import { useAlerts, useCategories, useDestinations, useLocationCounts, useLocations, useLotStates, useReasons, useUnits } from '../hooks/useStoreSettings'
 
 function Card({ to, icon, title, status, children }: { to: string; icon: IconName; title: string; status?: ReactNode; children: ReactNode }) {
   return (
@@ -26,6 +26,7 @@ function RuleCards({ facilityId }: { facilityId: string }) {
   const stock = useStock(facilityId)
   const lots = useLotStates(facilityId)
   const alerts = useAlerts(facilityId)
+  const reasons = useReasons()
   const without = stock.data?.filter((r) => r.status === 'ACTIVE' && r.is_watched && orderLevel(r) === null).length
   const held = lots.data?.filter((l) => l.hold_id !== null || l.state === 'RECALLED').length
   const off = alerts.data?.filter((a) => !a.is_active).length
@@ -37,6 +38,9 @@ function RuleCards({ facilityId }: { facilityId: string }) {
       </Card>
       <Card to="lots" icon="lock" title="Lots et péremptions" status={lots.isError ? 'nombre indisponible' : held !== undefined && (held === 0 ? 'aucun lot bloqué ni en quarantaine' : `${count(held, 'lot', 'lots')} en quarantaine, bloqué${held > 1 ? 's' : ''} ou rappelé${held > 1 ? 's' : ''}`)}>
         Mettre un lot en quarantaine, le bloquer, le remettre en stock ; articles qui exigent un numéro de lot.
+      </Card>
+      <Card to="motifs" icon="edit" title="Motifs des mouvements" status={reasons.isError ? 'nombre indisponible' : reasons.data && count(reasons.data.filter((r) => r.is_active).length, 'motif', 'motifs')}>
+        Pourquoi un article entre, sort, change de place ou se bloque, et quand une explication est obligatoire.
       </Card>
       <Card to="alertes" icon="alert" title="Alertes" status={alerts.isError ? 'état indisponible' : off !== undefined && [off === 0 ? 'toutes activées' : count(off, 'alerte désactivée', 'alertes désactivées'), expiring && `péremption à ${daysText(expiring.delays)}`].filter(Boolean).join(', ')}>
         Ce que SIGAP signale au magasinier, et combien de jours à l’avance.
@@ -92,7 +96,7 @@ function AllSettings() {
         <RuleCards facilityId={facilityId} />
         <History />
       </ul>
-      <p className="mt-5 max-w-5xl text-sm text-slate-600">Les motifs et les inventaires s’ajouteront ici.</p>
+      <p className="mt-5 max-w-5xl text-sm text-slate-600">Les inventaires et leurs corrections s’ajouteront ici.</p>
     </SettingsPage>
   )
 }

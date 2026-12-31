@@ -46,7 +46,7 @@ function LineFields({ line, items, locations, placeId, noHealth, onChange }: { l
           options={options.map((i) => ({ value: i.item_id, label: i.name }))}
           onChange={(e) => onChange({ itemId: e.target.value, counted: null, quantity: '', cost: '', batchNumber: '', expiry: '', locationId: undefined })} />
         {noHealth && q && options.length === 0 && <p className="text-sm text-slate-700 sm:col-span-6">{noHealth}</p>}
-        {item && <LotFields tracking={item.lot_tracking} batchNumber={line.batchNumber} expiry={line.expiry} onChange={onChange} />}
+        {item && <LotFields itemId={item.item_id} tracking={item.lot_tracking} batchNumber={line.batchNumber} expiry={line.expiry} onChange={onChange} />}
         {item && <UnitSelect className="sm:col-span-2" units={packs} stockUnit={item.unit_label} value={counted} onChange={(next) => onChange({ counted: next })} />}
         <TextField label={`Quantité (en ${pluralUnit(unit, 2)})`} className="sm:col-span-2" inputMode="numeric" value={line.quantity} onChange={(e) => onChange({ quantity: numberInput(e.target.value) })} />
         <TextField label={`Coût pour 1 ${unit} (FCFA, facult.)`} className="sm:col-span-2" inputMode="numeric" value={line.cost} onChange={(e) => onChange({ cost: numberInput(e.target.value) })} />

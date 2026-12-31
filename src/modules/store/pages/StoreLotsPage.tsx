@@ -61,7 +61,7 @@ function LotList({ lots, all }: { lots: LotStateRow[]; all: boolean }) {
                   <td className="py-2 pr-3">
                     <Badge tone={LOT_STATES[l.state].tone}>{LOT_STATES[l.state].label}</Badge>{' '}
                     {l.hold_type && l.state !== l.hold_type && <Badge tone="amber">{HOLDS[l.hold_type]}</Badge>}
-                    {l.hold_reason && <div className="text-xs text-slate-700">{l.hold_reason}<br />{l.held_by_name}, {formatFullDayTime(l.held_at ?? '')}</div>}
+                    {l.hold_reason && <div className="text-xs text-slate-700">{l.hold_label && <strong className="font-medium">{l.hold_label} : </strong>}{l.hold_reason}<br />{l.held_by_name}, {formatFullDayTime(l.held_at ?? '')}</div>}
                   </td>
                   <td className="py-2">{(l.can_hold || l.can_release) && (open === l.lot_id || !rows.some((r) => r.lot_id === open)) && <div className="flex flex-wrap justify-end gap-2"><HoldActions lot={l} onOpen={(on) => setOpen(on ? l.lot_id : null)} /></div>}</td>
                 </tr>
@@ -98,7 +98,7 @@ function HoldHistory({ facilityId }: { facilityId: string }) {
                   <td className="py-2 pr-3"><span className="font-medium">{h.item_name}</span>{h.batch_number && <div className="text-xs text-slate-600">lot {h.batch_number}</div>}</td>
                   <td className="py-2 pr-3"><Badge tone={h.ended_at ? 'slate' : h.hold_type === 'BLOCKED' ? 'red' : 'amber'}>{HOLDS[h.hold_type]}</Badge></td>
                   <td className="py-2 pr-3">{formatFullDayTime(h.started_at)}<div className="text-xs text-slate-600">{h.started_by_name}</div></td>
-                  <td className="py-2 pr-3">{h.reason}</td>
+                  <td className="py-2 pr-3">{h.reason_label && <div className="font-medium">{h.reason_label}</div>}{h.reason}</td>
                   <td className="py-2 pr-3">{h.ended_at ? <>{formatFullDayTime(h.ended_at)}<div className="text-xs text-slate-600">{h.ended_by_name}</div></> : 'en cours'}</td>
                   <td className="py-2 pr-3">{h.end_reason ?? '—'}</td>
                 </tr>

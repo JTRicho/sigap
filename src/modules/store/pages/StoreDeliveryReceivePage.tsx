@@ -78,7 +78,7 @@ function LineFields({ line, item, note, locations, placeId, onChange }: { line: 
         {(parseWhole(line.rejected) ?? 0) > 0 && (
           <TextField label="Pourquoi refusé" className="sm:col-span-6" value={line.rejectReason} maxLength={300} placeholder="ex. cartons mouillés" onChange={(e) => onChange({ rejectReason: e.target.value })} />
         )}
-        {stocked && <LotFields tracking={item.lot_tracking ?? 'NONE'} batchNumber={line.batchNumber} expiry={line.expiry} onChange={onChange} />}
+        {stocked && <LotFields itemId={item.store_item_id ?? ''} tracking={item.lot_tracking ?? 'NONE'} batchNumber={line.batchNumber} expiry={line.expiry} onChange={onChange} />}
         {stocked && <LocationField label="Rangé à" className="sm:col-span-6" locations={locations} value={placeId} placeholder="à ranger plus tard" onChange={(id) => onChange({ locationId: id })} />}
         {stocked && note && <StorageNote text={note} />}
       </div>

@@ -1,4 +1,5 @@
 import { formatQty } from '@/modules/pharmacy/components/pharmacyDisplay'
+import { REASON_TYPES } from './reasons'
 import { equivalenceText } from './units'
 import type { AlertKey, CategoryRow, HistoryValue, HoldType, LotState, LotTracking, StockRow } from '../types'
 
@@ -38,11 +39,22 @@ export const MOVEMENT_LABELS: Record<string, string> = {
   TRANSFER_PHARMACY: 'Envoi à la pharmacie',
   TRANSFER_REFUSED: 'Refusé par la pharmacie, revenu au magasin',
   LOSS: 'Perte',
-  DAMAGE: 'Casse',
+  DAMAGE: 'Détérioration',
   EXPIRY: 'Péremption',
+  INTERNAL_USE: 'Consommation interne',
+  DESTRUCTION: 'Destruction',
+  SUPPLIER_RETURN: 'Retour au fournisseur',
+  OTHER_EXIT: 'Autre sortie',
+  RETURN: 'Retour d’un service',
+  RETURN_CANCEL: 'Retour d’un service annulé',
   ISSUE_CANCEL: 'Remise ou envoi annulé',
-  EXIT_CANCEL: 'Perte, casse ou péremption annulée',
+  EXIT_CANCEL: 'Sortie annulée',
   MOVE_IN: 'Rangement',
+}
+
+/** Type d'un mouvement ; le motif se lit en dessous. */
+export function movementLabel(m: { movement_type: string; from_code: string | null }): string {
+  return m.movement_type === 'MOVE_IN' && m.from_code ? 'Déplacement' : MOVEMENT_LABELS[m.movement_type] ?? m.movement_type
 }
 
 /** Une remise, une perte ou une entrée notées par erreur s'annulent dans ce délai. */
@@ -132,6 +144,7 @@ export const HISTORY_SECTIONS: Record<string, string> = {
   CATEGORY_RULES: 'Règles par catégorie',
   LOTS: 'Lots en quarantaine ou bloqués',
   ALERTS: 'Alertes',
+  REASONS: 'Motifs des mouvements',
   ITEMS: 'Fiches des articles',
 }
 
@@ -168,7 +181,11 @@ export const HISTORY_FIELDS: Record<string, string> = {
   location_id: 'Emplacement proposé',
   instructions: 'Consigne de rangement',
   hold_type: 'État du lot',
-  reason: 'Motif',
+  reason_label: 'Motif',
+  reason: 'Explication',
+  movement_type: 'Type de mouvement',
+  requires_note: 'Explication obligatoire',
+  is_default: 'Proposé en premier',
   end_reason: 'Suite donnée',
   delays: 'Délais',
   storage_location: 'Emplacement (ancien texte)',
@@ -185,6 +202,7 @@ export function historyValue(field: string, value: HistoryValue): string {
   if (Array.isArray(value)) return value.length === 0 ? 'aucun' : daysText(value)
   if (field === 'critical_level' && value === 0) return 'aucun'
   if (field === 'hold_type') return HOLDS[value as HoldType] ?? String(value)
+  if (field === 'movement_type') return REASON_TYPES.find((t) => t.type === value)?.label ?? String(value)
   if (typeof value === 'boolean') return value ? 'oui' : 'non'
   if (field === 'service_type') return SERVICE_TYPES[value] ?? String(value)
   if (field === 'category') return OLD_CATEGORIES[value] ?? String(value)

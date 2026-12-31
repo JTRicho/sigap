@@ -82,3 +82,9 @@ export const placeKey = (p: PlaceRow) => p.location_id ?? 'none'
 /** L'endroit choisi ; absent s'il a été vidé depuis : on ne prend jamais ailleurs sans le dire. */
 export const placeOf = (places: PlaceRow[], key: string) => places.find((p) => placeKey(p) === key)
 export const PLACE_GONE = 'Il n’y a plus rien à l’endroit choisi. Vérifiez les derniers mouvements avant de recommencer.'
+
+/** Magasin (premier niveau) où se trouve un emplacement. */
+export function rootOf(locations: LocationRow[], id: string): string {
+  const l = locations.find((x) => x.id === id)
+  return l?.parent_id ? rootOf(locations, l.parent_id) : id
+}
